@@ -288,10 +288,9 @@ def pagina_continuidad(pdf):
     fig, ax = nueva_pagina(pdf)
     titulo(ax, 0.95, "4. Continuidad de la SDA — regla dura")
     parrafo(ax, 0.915,
-            "La SDA (SDATOOL-#####) es el proyecto. Pertenece al EQUIPO completo\n"
-            "(Mesa, Dirección, Foco), no al cargo: todos los slots del equipo comparten\n"
-            "TODAS sus SDA, sin importar el rol. Quien ya trabaja en una SDA del equipo\n"
-            "que SIGUE en la demanda, puede cubrir cualquier rol de ese equipo.")
+            "La SDA (SDATOOL-#####) es el proyecto. Pertenece a la mesa COMPLETA,\n"
+            "no al cargo: todos los slots con la misma SDA forman su grupo. Quien ya\n"
+            "trabaja en una SDA que SIGUE en la demanda, se queda en ella.")
 
     subtitulo(ax, 0.85, "Cómo se elige la SDA de continuidad de cada persona")
     parrafo(ax, 0.815, "Dos pasos, EN ESTE ORDEN:")

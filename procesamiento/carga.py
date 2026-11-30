@@ -435,32 +435,19 @@ def cargar_slots(rep: Reporte) -> pd.DataFrame:
     base = pd.concat(partes, ignore_index=True)
     hab_cols = sorted({c for p in partes for c in p.attrs.get("hab_cols", [])})
 
-    # --- grupo de continuidad = EQUIPO (Mesa, Dirección, Foco) ---
-    # La SDA pertenece al EQUIPO completo, no al cargo de la fila. El equipo se
-    # identifica por (dominio, Mesa, Dirección, Foco): TODOS los slots de un mismo
-    # equipo comparten el conjunto de TODAS las SDA válidas de ese equipo, sin
-    # importar el rol. Así una persona con continuidad en una SDA del equipo puede
-    # cubrir cualquier rol de ese equipo (LT/DEV/QA), no solo la fila que trajo su
-    # SDA. Las SDA no válidas (vacía, SDATOOL-TBD, 'FVAL …') no entran al grupo.
-    # Un equipo sin ninguna SDA válida tiene 'sdas_grupo' vacío: nadie se ata a él
-    # por continuidad, pero sigue siendo cubrible por candidatos normales. El
-    # dominio forma parte de la clave para no mezclar equipos homónimos entre ENG
-    # y GRM (la SDA tampoco se comparte entre dominios).
-    clave_equipo = ["dominio", "mesa", "direccion", "fabrica"]
-    sdas_por_equipo = (
-        base.loc[base["sda"].notna()]
-        .groupby(clave_equipo)["sda"]
-        .apply(lambda s: frozenset(s.dropna()))
-        .to_dict())
-
-    def _grupo_de(row):
-        return sdas_por_equipo.get(
-            tuple(row[k] for k in clave_equipo), frozenset())
-    base["sdas_grupo"] = base.apply(_grupo_de, axis=1)
-    # clave legible del equipo para auditoría (dominio + Mesa + Dirección + Foco)
+    # --- grupo de continuidad = la SDA del propio slot ---
+    # La SDA pertenece al PROYECTO/MESA completo, no al cargo de la fila: todos
+    # los slots que comparten una SDA (sin importar rol) forman su grupo. Un slot
+    # sin SDA válida (vacía o SDATOOL-TBD) NO forma grupo: 'sdas_grupo' vacío ->
+    # nadie se ata a él por continuidad, pero sigue siendo cubrible por candidatos
+    # normales. El grupo queda implícitamente separado por dominio porque las SDA
+    # no se comparten entre dominios.
+    base["sdas_grupo"] = base["sda"].map(
+        lambda s: frozenset({s}) if pd.notna(s) else frozenset())
+    # clave legible de proyecto para auditoría (dominio + SDA)
     base["grupo_mesa_foco"] = base.apply(
-        lambda r: f"{r['dominio']} || {r['mesa']} || {r['direccion']} || {r['fabrica']}",
-        axis=1)
+        lambda r: f"{r['dominio']} || {r['sda']}" if pd.notna(r["sda"])
+        else f"{r['dominio']} || (sin SDA)", axis=1)
 
     # expansión a plazas de 1 FTE (una por unidad Internal/External)
     filas = []
@@ -492,6 +479,6 @@ def cargar_slots(rep: Reporte) -> pd.DataFrame:
                 f"externo: {int((~slots['requiere_interno']).sum())}.")
 
     slots.attrs["hab_cols"] = hab_cols
-    # 'sdas_grupo' (SDA del equipo Mesa+Dirección+Foco) viaja en cada plaza desde
-    # 'base' y es la base de la continuidad en el prefiltrado.
+    # 'sdas_grupo' (consolidada por Mesa+Foco) viaja en cada plaza desde 'base'
+    # y es la base de la continuidad en el prefiltrado.
     return slots

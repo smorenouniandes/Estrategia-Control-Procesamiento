@@ -111,11 +111,9 @@ están marcadas **[A CONFIRMAR]**; el resto son decisiones técnicas ya fijadas.
    cuentan.
 8. **SDATOOL válido** solo si matchea `SDATOOL-<número>`; `SDATOOL-TBD`/vacío → sin
    SDA (no forma grupo de continuidad).
-9. **Grupo de continuidad = EQUIPO `(Mesa, Dirección, Foco)`** (`sdas_grupo`): la SDA
-   pertenece al equipo completo, no al cargo de la fila. Todos los slots de un mismo
-   equipo comparten el conjunto de **todas las SDA válidas del equipo**, sin importar
-   el rol. El dominio de cada slot es el **nombre de la hoja** de DATA2 y forma parte
-   de la clave del equipo.
+9. **Grupo de continuidad = la SDA del propio slot** (`sdas_grupo`): todos los slots
+   que comparten una SDA forman grupo, sin importar el rol. El dominio de cada slot
+   es el **nombre de la hoja** de DATA2.
 10. **Trimestres 2027** cubiertos por `[inicio, fin]`, recortados al horizonte (hoy
     informativos, no filtran).
 
@@ -236,7 +234,7 @@ de cubrir y por qué) y es el **único insumo del motor**.
 | `familia` | enum | **una** de `{LT, DEV, QA}` |
 | `dominio` | str | nombre de la hoja de DATA2 (`ENG`/`GRM`) |
 | `grupo_mesa_foco` | str | clave legible del proyecto (`dominio \|\| SDA`) |
-| `sdas_grupo` | list[str] | SDA del equipo `(Mesa, Dirección, Foco)` (grupo de continuidad; vacío si el equipo no tiene SDA válida) |
+| `sdas_grupo` | list[str] | SDA del slot (grupo de continuidad; vacío si sin SDA) |
 | `seniority_req` | enum | |
 | `requiere_interno` | bool | |
 | `skills_obligatorias` | list[str] | vacío admitido solo para QA |
@@ -264,7 +262,7 @@ supuesto se eliminó, solo se fijó su valor por defecto.
 | 2 | Inferencia LT por Lead | **eliminada** (como Optimizacion) | — |
 | 3 | Dominio | **multidominio** (ENG/GRM en una corrida) con regla dura de dominio igual; aborta si el staff trae un dominio fuera del conjunto | `DOMINIOS_VALIDOS` |
 | 4 | QA sin skills | **permitido** (slot QA sin skills tiene candidatos por rol+seniority) | `QA_SIN_SKILLS_OK` |
-| 5 | SDA / continuidad | grupo = **equipo `(Mesa, Dirección, Foco)`** (todas sus SDA válidas); continuidad **dura** (confinamiento), efectiva solo si la SDA está en la demanda | `CONTINUIDAD_DURA`, `UMBRAL_SDA_FUERTE`, `CONTINUIDAD_SOLO_SI_HAY_DEMANDA` |
+| 5 | SDA / continuidad | grupo = **SDA del slot**; continuidad **dura** (confinamiento), efectiva solo si la SDA está en la demanda | `CONTINUIDAD_DURA`, `UMBRAL_SDA_FUERTE`, `CONTINUIDAD_SOLO_SI_HAY_DEMANDA` |
 | 6 | Base del pool | **Staff Q4** (enriquecido con skills de DATA1) | — |
 | 7 | Fechas | liberación y vigencia de SDA **desactivadas**; la demanda determina la vigencia | `APLICAR_LIBERACION`, `EXIGIR_SDA_VIGENTE_2027` |
 

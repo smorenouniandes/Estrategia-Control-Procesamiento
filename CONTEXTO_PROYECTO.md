@@ -42,9 +42,9 @@ exactamente los mismos candidatos.
 - Repo en GitHub, con datos sensibles excluidos por `.gitignore`.
 
 **Cifras de la última corrida (data real, multidominio ENG+GRM):** 214 staff → 189
-personas asignables · 162 plazas · 4.762 candidatos viables (reducción 84,4%) ·
+personas asignables · 162 plazas · 4.716 candidatos viables (reducción 84,6%) ·
 141/162 plazas cubribles (21 sin candidato: 14 por familia —faltan LT/PO en el
-pool— y 7 por dominio) · 3 personas con continuidad sin plaza para su rol.
+pool— y 7 por dominio).
 
 ## 4. Estructura del repositorio
 
