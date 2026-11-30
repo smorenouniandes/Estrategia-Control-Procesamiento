@@ -167,10 +167,13 @@ Restricción de unicidad (1 FTE): cada persona va a lo sumo a un slot:
 - `familia`      : LT / DEV / QA que exige la plaza.
 - `seniority_req`: seniority pedido.
 - `requiere_interno` : True (plaza interna) / False (externa).
-- `sda`          : SDA del slot ('SDATOOL-#####') o vacío si TBD/sin SDA.
-- `sdas_grupo`   : JSON con la SDA del slot (grupo de continuidad; vacío si sin SDA).
+- `sda`          : SDA de la fila/cargo ('SDATOOL-#####') o vacío si TBD/sin SDA.
+- `sdas_grupo`   : JSON con TODAS las SDA válidas del EQUIPO (Mesa, Dirección, Foco)
+                  al que pertenece el slot (grupo de continuidad). Todos los slots
+                  de un mismo equipo traen el mismo conjunto. Vacío si el equipo no
+                  tiene ninguna SDA válida.
 - `skills_obligatorias` : JSON con las skills que pide la plaza.
-- `grupo_mesa_foco` : clave legible del proyecto (dominio + SDA), para auditoría.
+- `grupo_mesa_foco` : clave legible del equipo (dominio + Mesa + Dirección + Foco).
 
 Restricción de cobertura: cada slot se cubre con a lo sumo una persona:
     Σ_p x[p,s] ≤ 1   para todo slot s.
@@ -179,10 +182,11 @@ Restricción de cobertura: cada slot se cubre con a lo sumo una persona:
 --------------------------------------------------------------------------
 ## 4. Continuidad de la SDA  (REGLA DURA — leer con cuidado)
 
-La SDA (SDATOOL-#####) representa un proyecto. Pertenece a la MESA/PROYECTO
-completo, no al cargo de una fila: todos los slots con la misma SDA forman su
-grupo, sin importar el rol. Una persona "con continuidad" ya viene trabajando en
-esa SDA y debe seguir en ella.
+La SDA (SDATOOL-#####) representa un proyecto. Pertenece al EQUIPO completo
+(Mesa, Dirección, Foco), no al cargo de una fila: todos los slots de un mismo
+equipo comparten TODAS las SDA válidas del equipo (`sdas_grupo`), sin importar el
+rol. Una persona "con continuidad" ya viene trabajando en una SDA de ese equipo y
+puede cubrir cualquiera de sus roles (LT/DEV/QA), no solo la fila que trajo su SDA.
 
 Cómo se decidió la continuidad de cada persona (ya resuelto en el golden set):
   1. De las SDA que trae la persona, se conservan solo las que ESTÁN en la

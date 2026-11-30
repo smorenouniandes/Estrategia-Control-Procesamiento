@@ -180,8 +180,10 @@ Tres pasos encadenados:
   descarta (y reporta con causa `dominio`) todo cruce. El pipeline aborta si el staff
   trae un dominio fuera de `DOMINIOS_VALIDOS`; si un dominio no tiene par
   oferta↔demanda, lo **avisa** (no aborta).
-- **Grupo de continuidad = la SDA del slot:** `sdas_grupo` = la SDA del propio slot
-  (vacío si `SDATOOL-TBD`/sin SDA). Todos los slots con la misma SDA forman grupo.
+- **Grupo de continuidad = EQUIPO `(Mesa, Dirección, Foco)`:** `sdas_grupo` = el
+  conjunto de todas las SDA válidas del equipo (vacío si el equipo no tiene ninguna
+  SDA válida). Todos los slots de un mismo equipo comparten ese conjunto, sin
+  importar el rol; la SDA pertenece al equipo, no al cargo de la fila.
 - Skills obligatorias = técnicas + funcionales no vacías; sugeridas descartadas.
 - Ventana `[inicio, fin]` → lista de `trimestres` de 2027 (recortada; informativa).
 - **Expansión a plazas de 1 FTE:** por cada unidad en `Internal`/`External` se crea
@@ -248,7 +250,7 @@ Componentes: `continuidad`, `dominio`, `n_skills_cubiertas`, `n_obligatorias`,
 `persona×slot` elegible) y un `reporte` con: combinaciones posibles vs. viables,
 % de reducción, candidatos por slot, **causa por slot** y slots sin candidato.
 
-*Corrida actual:* 30.618 combinaciones posibles → 4.716 viables (**reducción 84,6%**).
+*Corrida actual:* 30.618 combinaciones posibles → 4.762 viables (**reducción 84,4%**).
 
 ---
 
@@ -346,8 +348,8 @@ Las columnas de lista (`skills_obligatorias`, `trimestres`, `sdas_grupo`,
 | `requiere_interno` | bool | tipo pedido |
 | `dominio` | str | `ENG` / `GRM` (nombre de la hoja de DATA2) |
 | `estado` | enum | `Stock`/`Flow` |
-| `sda` | str? | SDA del slot |
-| `sdas_grupo` | list[str] | SDA del slot (grupo de continuidad; vacío si sin SDA) |
+| `sda` | str? | SDA de la fila (cargo concreto) |
+| `sdas_grupo` | list[str] | SDA del equipo `(Mesa, Dirección, Foco)` (grupo de continuidad; vacío si el equipo no tiene SDA válida) |
 | `skills_obligatorias` | list[str] | vacío admitido solo para QA |
 | `fecha_inicio_orig`, `fecha_fin_orig` | str | fechas originales |
 | `trimestres` | list[str] | trimestres 2027 cubiertos |

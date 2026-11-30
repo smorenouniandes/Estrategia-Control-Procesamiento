@@ -31,7 +31,7 @@ El documento tiene dos partes:
 |---|---|
 | N1 | **Población.** La base se enriquece con Staffing Q4; sin dominio o sin tipo interno/externo válido no entra al pool; roles vacíos/`NA`/fuera de catálogo se excluyen y se reportan. |
 | N2 | **Fuente de rol.** Rol principal normalizado a DEV/QA/LT (Desarrollador/Arquitecto/Despliegues→DEV; QA→QA; Tech Manager/Líder, Service Reliability Lead, Líder Primera Línea, PTL→LT). No se infiere LT por seniority. |
-| N3 | **Dominios + SDA.** MULTIDOMINIO: ENG y GRM en una sola corrida, con regla dura de dominio igual (ENG↔ENG, GRM↔GRM). Grupo de continuidad = la SDA del slot (no Mesa+Foco). |
+| N3 | **Dominios + SDA.** MULTIDOMINIO: ENG y GRM en una sola corrida, con regla dura de dominio igual (ENG↔ENG, GRM↔GRM). Grupo de continuidad = el EQUIPO `(Mesa, Dirección, Foco)`: todas sus SDA válidas, compartidas por todos sus slots sin importar el rol. |
 | N4 | **Capacidad.** Cada plaza = 1 FTE; máx. 2 proyectos simultáneos por persona; capacidad teórica 100%; la dedicación real solo resuelve continuidad. |
 | N5 | **Continuidad SDA = regla DURA** (confinamiento): quien tiene SDA que sigue en la demanda solo es candidato a slots de esa SDA. Dentro de lo elegible, el score prioriza continuidad → dominio → rol+seniority → skills. |
 | N6 | **Skills.** Cualquier nivel positivo cuenta; penalización 5 (una coincidencia) / 10 (ninguna); respaldo sin skills exige dominio; QA puede no declarar skills; sin umbral de nivel por seniority. |
@@ -49,7 +49,7 @@ El documento tiene dos partes:
 | D3 | Familia **única** LT/DEV/QA; sin inferencia LT por Lead; rol fuera de las 3 se reporta. | `FAMILIAS_VALIDAS` |
 | D4 | **Multidominio** (ENG/GRM): dominio igual persona↔slot (regla dura); aborta si un dominio real no está en el conjunto permitido. | `DOMINIOS_VALIDOS` |
 | D5 | **Excepción QA sin skills** (respaldo exige dominio). | `QA_SIN_SKILLS_OK` |
-| D6 | **Continuidad SDA dura**: grupo = SDA del slot; selección por demanda y luego umbral fuerte/débil; estados `CONTINUIDAD_FIJO`/`FLEX`/`CANDIDATO` + `confinado_a_sda`; preferente, no obligatoria. | `CONTINUIDAD_DURA`, `UMBRAL_SDA_FUERTE` |
+| D6 | **Continuidad SDA dura**: grupo = equipo `(Mesa, Dirección, Foco)` con todas sus SDA válidas; selección por demanda y luego umbral fuerte/débil; estados `CONTINUIDAD_FIJO`/`FLEX`/`CANDIDATO` + `confinado_a_sda`; preferente, no obligatoria. | `CONTINUIDAD_DURA`, `UMBRAL_SDA_FUERTE` |
 | D7 | **Seniority duro** (±1 nivel) + puntúa. | `SENIORITY_DURA` |
 | D8 | **≥1 skill obligatoria** dura (salvo QA). | `SKILLS_MIN_OBLIGATORIAS` |
 | D9 | **Sustitución int/ext** salvo LT (se marca). | `SUSTITUCION_INT_EXT` |

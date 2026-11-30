@@ -145,9 +145,14 @@ def _como_set(v):
 
 
 def tiene_continuidad(persona_row, slot_row) -> bool:
-    """Continuidad: la persona trae una SDA vigente 2027 que está en la lista
-    consolidada de SDA del grupo Mesa+Foco del slot."""
-    suyos = _como_set(persona_row.get("sdas_vigentes_2027"))
+    """Continuidad: una SDA EFECTIVA de la persona (`sdas_continuidad`, ya cruzada
+    con la demanda en resolver_continuidad) está en el grupo del equipo del slot
+    (`sdas_grupo`). Usa la MISMA fuente que el filtro duro de es_elegible, para que
+    el premio de score y la elegibilidad por continuidad no diverjan. Fallback a
+    `sdas_vigentes_2027` solo si no estuviera el campo efectivo."""
+    suyos = _como_set(persona_row.get("sdas_continuidad")
+                      if "sdas_continuidad" in persona_row.index
+                      else persona_row.get("sdas_vigentes_2027"))
     grupo = _como_set(slot_row.get("sdas_grupo"))
     return len(suyos & grupo) > 0
 

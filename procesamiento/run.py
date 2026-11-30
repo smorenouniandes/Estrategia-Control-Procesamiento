@@ -103,7 +103,7 @@ def main():
             sus = slots[slots["sdas_grupo"].map(lambda g: bool(set(g) & suyos))]
             fams = sorted(sus["familia"].dropna().unique().tolist())
             motivo = (f"Su SDA {sorted(suyos)} no abre plaza compatible con su "
-                      f"rol '{p['familia']}' (familias en la SDA: {fams or 'ninguna'}).")
+                      f"rol '{p['familia']}' (familias en el equipo: {fams or 'ninguna'}).")
             filas_exc.append({
                 "codigo": p["codigo"], "nombre": p.get("nombre"),
                 "dominio": p["dominio"], "familia": p["familia"],

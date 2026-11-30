@@ -43,11 +43,14 @@ coincidencia de dominio.
 **Flag:** `QA_SIN_SKILLS_OK`.
 
 ## D6 · Continuidad de SDA como regla dura (confinamiento)
-La SDA (`SDATOOL-#####`) representa un proyecto y pertenece a la mesa/proyecto, no
-al cargo de la fila. El grupo de continuidad de un slot es **su propia SDA**; todos
-los slots que comparten una SDA forman grupo, sin importar el rol. Una persona con
-continuidad (≥1 SDA efectiva) **solo** es elegible para slots de sus SDA
-(`confinado_a_sda`); sin continuidad, es elegible a cualquier mesa de su dominio.
+La SDA (`SDATOOL-#####`) representa un proyecto y pertenece al **equipo completo**,
+no al cargo de la fila. El grupo de continuidad de un slot es su **equipo
+`(Mesa, Dirección, Foco)`**: todos los slots de un mismo equipo comparten el
+conjunto de **todas las SDA válidas del equipo** (`sdas_grupo`), sin importar el
+rol. Una persona con continuidad (≥1 SDA efectiva) **solo** es elegible para slots
+de equipos que comparten una de sus SDA (`confinado_a_sda`), y dentro de ese equipo
+puede cubrir cualquier rol; sin continuidad, es elegible a cualquier mesa de su
+dominio.
 La continuidad de cada persona se resuelve así: se conservan solo sus SDA que
 **están en la demanda** (ver D6b); sobre esas, si hay ≥1 "fuerte"
 (dedicación ≥ `UMBRAL_SDA_FUERTE`) se toman todas las fuertes, si no, la de mayor
