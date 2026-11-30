@@ -76,15 +76,15 @@ def hoja_leeme(wb):
         ("4. Ejecuta:  python -m procesamiento.run", None),
         ("", None),
         ("Reglas de estructura que el pipeline da por hecho", F_BOLD),
-        ("• DATA1 (hoja 'Hoja 1'): cabecera en la 1ª fila. Col. 1-6 = identidad; de la "
+        ("• DATA1 (hoja 'Matriz Skills'): cabecera en la 2ª fila. Col. 1-6 = identidad; de la "
          "7ª en adelante = skills (una columna por skill, valor 0-4).", None),
         ("   Las columnas de la cola que empiezan por 'Códigos…' o 'Resumen…' se "
          "ignoran (no son skills).", None),
-        ("• DATA2 (una hoja POR DOMINIO, p.ej. 'ENG', 'GRM'): 1ª fila = banner de "
+        ("• DATA2 generado (una hoja POR DOMINIO, p.ej. 'ENG X Mesa', 'GRM X Mesa'): 1ª fila = banner de "
          "grupos (se ignora); cabecera en la 2ª fila.", None),
-        ("   El DOMINIO de cada mesa es el NOMBRE de la hoja. Los nombres de hoja "
-         "deben estar en DOMINIOS_VALIDOS de config.py ({ENG, GRM}).", None),
-        ("• DATA3 (hoja 'Hoja 1'): cabecera en la 1ª fila. Una persona puede tener "
+        ("   El dominio se obtiene del prefijo de la hoja. El generador combina "
+         "ENG-Matriz e Iniciativas según el mapa DOMINIOS de config.py.", None),
+        ("• DATA3 (hoja 'Staffing Systems Q4 2026'): cabecera en la 1ª fila. Una persona puede tener "
          "varias filas (varias SDA); el pipeline las consolida por 'Código'.", None),
         ("", None),
         ("Leyenda de colores de cabecera", F_BOLD),
@@ -108,7 +108,7 @@ def hoja_leeme(wb):
 # Hoja DATA1 · personas + skills
 # =========================================================================
 def hoja_data1(wb):
-    ws = wb.create_sheet("DATA1_personas (Hoja 1)")
+    ws = wb.create_sheet("DATA1_personas (Matriz Skills)")
     identidad = ["Código", "Nombre", "Tipo de Recurso", "Empresa",
                  "Rol Principal", "Nivel del Rol Actual"]
     skills = ["Java", "Python", "SQL", "AWS (Amazon Web Services)", "Testing QA"]
@@ -233,7 +233,7 @@ def hoja_data2(wb, dominio: str, con_dominio: bool):
 # Hoja DATA3 · staff Q4 (pool)
 # =========================================================================
 def hoja_data3(wb):
-    ws = wb.create_sheet("DATA3_staffq4 (Hoja 1)")
+    ws = wb.create_sheet("DATA3_staffq4 (Staffing Systems Q4 2026)")
     cab = ["Código", "Nombre", "Dirección", "Servicio", "Empresa", "Preferred",
            "Interno", "Dominio", "Proyecto", "% Dedicación", "Rol", "Tecnología",
            "Forma de pago", "SDATOOL - Proyecto", "Perfil POST", "Agregador",

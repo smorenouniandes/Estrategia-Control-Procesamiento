@@ -168,9 +168,9 @@ Restricción de unicidad (1 FTE): cada persona va a lo sumo a un slot:
 - `seniority_req`: seniority pedido.
 - `requiere_interno` : True (plaza interna) / False (externa).
 - `sda`          : SDA del slot ('SDATOOL-#####') o vacío si TBD/sin SDA.
-- `sdas_grupo`   : JSON con la SDA del slot (grupo de continuidad; vacío si sin SDA).
+- `sdas_grupo`   : JSON con todas las SDA válidas del equipo (dominio, Mesa,
+                   Dirección y Fábrica); vacío si el equipo no tiene SDA.
 - `skills_obligatorias` : JSON con las skills que pide la plaza.
-- `grupo_mesa_foco` : clave legible del proyecto (dominio + SDA), para auditoría.
 
 Restricción de cobertura: cada slot se cubre con a lo sumo una persona:
     Σ_p x[p,s] ≤ 1   para todo slot s.
@@ -179,17 +179,15 @@ Restricción de cobertura: cada slot se cubre con a lo sumo una persona:
 --------------------------------------------------------------------------
 ## 4. Continuidad de la SDA  (REGLA DURA — leer con cuidado)
 
-La SDA (SDATOOL-#####) representa un proyecto. Pertenece a la MESA/PROYECTO
-completo, no al cargo de una fila: todos los slots con la misma SDA forman su
-grupo, sin importar el rol. Una persona "con continuidad" ya viene trabajando en
-esa SDA y debe seguir en ella.
+La continuidad se agrupa por equipo (dominio, Mesa, Dirección y Fábrica), no por
+rol. `sdas_grupo` contiene todas las SDA válidas de las filas de ese equipo.
+Una persona "con continuidad" ya viene trabajando en una o más de esas SDA.
 
 Cómo se decidió la continuidad de cada persona (ya resuelto en el golden set):
   1. De las SDA que trae la persona, se conservan solo las que ESTÁN en la
      demanda (si una SDA suya no aparece en ningún slot, su proyecto no continúa
      en este ejercicio y esa SDA se descarta).
-  2. Sobre las que quedan: si hay >=1 SDA "fuerte" (dedicación >= umbral) se toman
-     TODAS las fuertes; si no hay ninguna fuerte, se toma la de mayor dedicación.
+  2. Se conservan todas las SDA que quedan; no se aplica umbral de dedicación.
 
 IMPORTANTE: TODAS las personas son variables de decisión x[p,s] (incluidas las de
 continuidad). La continuidad NO es una pre-asignación; es una RESTRICCIÓN DE

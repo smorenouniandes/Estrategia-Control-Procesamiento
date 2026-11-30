@@ -15,26 +15,28 @@ skills de DATA1 por `Código`. No al revés.
 fechas). DATA1 trae ~1.680 perfiles, muchos no asignables. Partir del staff evita
 arrastrar gente que no está en juego.
 
-## D2 · Interno/externo autoritativo = Staff Q4
-El tipo interno/externo lo manda el staff. La discrepancia con DATA1 se **reporta**,
-no se resuelve en silencio.
+## D2 · Tipo interno/externo autoritativo = Staff Q4
+El tipo interno/externo lo manda el staff. `Tipo de Recurso` de DATA1 no se usa
+para validar ese dato. La validación cruzada entre fuentes se hace por familia de
+rol (D3), no por interno/externo.
 
 ## D3 · Familia de rol única: LT / DEV / QA
 Cada persona y cada slot se homologan a **una sola** familia (no un conjunto).
 **No se infiere LT por seniority Lead**: solo roles de liderazgo explícitos son LT.
 Un rol que no cae en LT/DEV/QA **no se descarta en silencio**: se reporta en
 `revision_personas.csv` con el rol crudo.
+`DATA1.Rol Principal` determina la familia para elegibilidad; la familia derivada
+de `DATA3.Rol` se compara y las discrepancias se reportan sin excluir personas.
 **Flags:** `FAMILIAS_VALIDAS`, catálogos `ROL_SLOT_A_FAMILIA` / `ROL_PERSONA_A_FAMILIA`.
 
 ## D4 · Multidominio, con regla dura de dominio igual
 La corrida procesa **varios dominios (ENG/GRM) en un solo golden set**. El dominio
 de la **oferta** se lee del dato real del staff (DATA3, columna `Dominio`); el de la
-**demanda** es el **nombre de la hoja** de DATA2. La regla dura exige que persona y
-slot compartan el mismo dominio (ENG↔ENG, GRM↔GRM): nunca se cruza. El pipeline
-valida que los dominios reales de staff y demanda estén dentro del conjunto permitido
-y **aborta** si el staff trae un dominio fuera de él; la falta de par oferta↔demanda
-se **avisa**, no aborta.
-**Flag:** `DOMINIOS_VALIDOS` (`{"ENG", "GRM"}`).
+**demanda** es el prefijo de la hoja `<dominio> X Mesa` del DATA2 generado. La regla
+dura exige que persona y slot compartan el mismo dominio. El mapa `DOMINIOS` de
+`config.py` especifica los dominios disponibles y cuáles filtrar para la corrida;
+los demás permanecen en los Excel fuente.
+**Configuración:** `procesamiento/config.py` → `DOMINIOS`.
 
 ## D5 · Excepción QA sin skills
 Un slot QA puede no declarar skills obligatorias y aun así tener candidatos (entra
@@ -44,17 +46,15 @@ coincidencia de dominio.
 
 ## D6 · Continuidad de SDA como regla dura (confinamiento)
 La SDA (`SDATOOL-#####`) representa un proyecto y pertenece a la mesa/proyecto, no
-al cargo de la fila. El grupo de continuidad de un slot es **su propia SDA**; todos
-los slots que comparten una SDA forman grupo, sin importar el rol. Una persona con
+al cargo de la fila. El grupo de continuidad de un slot es el **equipo** (dominio,
+Mesa, Dirección y Fábrica), y reúne todas sus SDA válidas. Una persona con
 continuidad (≥1 SDA efectiva) **solo** es elegible para slots de sus SDA
 (`confinado_a_sda`); sin continuidad, es elegible a cualquier mesa de su dominio.
-La continuidad de cada persona se resuelve así: se conservan solo sus SDA que
-**están en la demanda** (ver D6b); sobre esas, si hay ≥1 "fuerte"
-(dedicación ≥ `UMBRAL_SDA_FUERTE`) se toman todas las fuertes, si no, la de mayor
-dedicación. Estados resultantes: `CONTINUIDAD_FIJO` (1 SDA), `CONTINUIDAD_FLEX`
+La continuidad de cada persona se resuelve conservando todas sus SDA que
+**están en la demanda** (ver D6b); no se usa umbral ni dedicación para seleccionarlas. Estados resultantes: `CONTINUIDAD_FIJO` (1 SDA), `CONTINUIDAD_FLEX`
 (≥2), `CANDIDATO` (0). La continuidad es **preferente, no una pre-asignación**: toda
 persona es variable `x[p,s]` del motor; el score la prioriza (peso 1e6).
-**Flags:** `CONTINUIDAD_DURA`, `UMBRAL_SDA_FUERTE`.
+**Flag:** `CONTINUIDAD_DURA`.
 
 ## D6b · Continuidad efectiva (solo si la SDA sigue en la demanda)
 Una SDA de la persona cuenta para continuidad **solo si existe en la demanda** (hay
@@ -94,10 +94,12 @@ Composición de equipo (1 LT, ≤7 FTE por mesa), máx. 2 proyectos simultáneos
 maximización de cobertura y mezcla int/ext **no** están en el procesamiento: son del
 motor (CP-SAT / MILP). El procesamiento solo decide **elegibilidad**.
 
-## D12 · Insumos en `Data/`, salida en `golden_set/`
-Los tres Excel van en `Data/` (ignorados por git). El golden set se genera en
-`golden_set/` en la raíz del repo (también ignorado). El código se busca los Excel
-por patrón de nombre (`DATA1*`, `DATA2*`, `DATA3*`).
+## D12 · Fuentes en `../DATA/`, derivado en `Data/`, salida en `golden_set/`
+DATA1, DATA3, ENG-Matriz e Iniciativas se leen desde `DATA/` en la raíz del
+workspace. Antes de cargar plazas, `procesamiento.demanda` construye
+`Data/DATA2_demanda_generada.xlsx`: ENG sale de `ENG-Matriz.xlsx` y las otras hojas
+`<dominio> X Mesa` salen de `Iniciativas.xlsx`. El DATA2 preexistente no es fuente
+de ejecución. DATA2 generado y golden set se ignoran en Git.
 
 ---
 

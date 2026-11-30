@@ -4,7 +4,7 @@
 **Componente:** `procesamiento/` — pipeline previo al modelo de optimización
 **Salida:** *golden set*, dataset estandarizado que consumen por igual el modelo
 CP-SAT (`Estrategia&Control`) y el modelo MILP (`Optimizacion`).
-**Alcance:** desde los tres Excel de origen hasta el golden set. El motor de
+**Alcance:** desde los Excel fuente hasta el golden set. El motor de
 optimización queda fuera.
 
 Documento de referencia de decisiones de negocio: `../PROCESO_ESTANDAR_PREMODELO.md`.
@@ -20,9 +20,10 @@ Un solo comando ejecuta las tres capas en orden y escribe el golden set.
 ```
  ENTRADA (Excel)                PIPELINE (3 capas)                SALIDA (golden set)
  ───────────────                ──────────────────                ───────────────────
- DATA1_personas.xlsx ─┐
- DATA2_demanda.xlsx  ─┼──▶  1. Carga + Normalización  ──▶  personas · slots
- DATA3_staffq4.xlsx  ─┘           (carga.py)
+DATA1_personas.xlsx ──────────────┐
+ENG-Matriz.xlsx ──┐               │
+Iniciativas.xlsx ─┴─▶ construir DATA2 ─▶ 1. Carga + Normalización ─▶ personas · slots
+DATA3_staffq4.xlsx ─────────────────┘                 (demanda.py / carga.py)
                                       │
                                       ▼
                             2. Prefiltrado            ──▶  candidatos (+score)
@@ -43,19 +44,21 @@ Un solo comando ejecuta las tres capas en orden y escribe el golden set.
 3. Toda transformación es trazable (reporte de normalización).
 4. Lo no asignable se reporta, no se descarta en silencio.
 
-**Reproducibilidad:** el resultado depende solo de (a) los tres Excel de entrada
-y (b) los parámetros de `config.py`. El `resumen.json` registra ambos, de modo que
+**Reproducibilidad:** el resultado depende de los cuatro Excel fuente de `../DATA/`
+y los parámetros de `config.py`. DATA2 se deriva en cada ejecución; no se consume
+el DATA2 preexistente. El `resumen.json` registra conteos y configuración, de modo que
 cualquier golden set es rastreable a sus insumos y a su configuración.
 
 ---
 
 ## 2. Bases de entrada y su esquema
 
-Las tres bases viven en la carpeta `Data/` del repo (se buscan por patrón de
-nombre `DATA1*`/`DATA2*`/`DATA3*`). Son Excel crudos de negocio: cabeceras en la
-segunda fila, celdas combinadas, columnas sucias y mezcla de tipos.
+Los archivos fuente viven en `../DATA/`: `DATA1*`, `DATA3*`, `ENG-Matriz.xlsx` e
+`Iniciativas.xlsx`. El paquete construye `Data/DATA2_demanda_generada.xlsx` antes
+de normalizar la demanda. Las hojas fuente de plazas tienen cabeceras en la segunda
+fila, celdas combinadas, columnas sucias y mezcla de tipos.
 
-### 2.1 `DATA1_personas.xlsx` — hoja `Hoja 1`
+### 2.1 `DATA1_personas.xlsx` — hoja `Matriz Skills`
 Catálogo de ~1.680 perfiles con su matriz de skills. **Tabla de consulta por
 `Código`**, no es el pool.
 
@@ -66,7 +69,7 @@ Catálogo de ~1.680 perfiles con su matriz de skills. **Tabla de consulta por
 |---|---|---|
 | 0 | `Código` | clave de cruce con el staff |
 | 1 | `Nombre` | informativo |
-| 2 | `Tipo de Recurso` | validación cruzada int/ext (no autoritativa) |
+| 2 | `Tipo de Recurso` | se conserva como dato de DATA1; no se valida contra interno/externo |
 | 3 | `Empresa` | no usado |
 | 4 | `Rol Principal` | → **familia** LT/DEV/QA |
 | 5 | `Nivel del Rol Actual` | → **seniority** normalizado |
@@ -75,11 +78,13 @@ Catálogo de ~1.680 perfiles con su matriz de skills. **Tabla de consulta por
 - **Valores de skill:** etiquetas `0 - Nulo … 4 - Experto`, enteros, o texto libre.
 - **Supuesto:** si un `Código` está duplicado, se conserva la **primera** aparición.
 
-### 2.2 `DATA2_demanda.xlsx` — una hoja por dominio (`ENG`, `GRM`)
-Demanda de plazas por proyecto/mesa. **El dominio de cada mesa es el nombre de la
-hoja** (se leen todas las hojas cuyo nombre esté en `DOMINIOS_VALIDOS`). Cada fila
-con `Rol` es una necesidad; las columnas `Internal`/`External` indican cuántos FTE de
-cada tipo pide.
+### 2.2 DATA2 generado — hojas `<dominio> X Mesa`
+`procesamiento.demanda` toma `ENG X Mesa` de `ENG-Matriz.xlsx` y las hojas
+`<dominio> X Mesa` de `Iniciativas.xlsx`, y las combina en
+`Data/DATA2_demanda_generada.xlsx`. Cada fila con `Rol` es una necesidad; las
+columnas `Internal`/`External` indican cuántos FTE de cada tipo pide. El dominio
+se obtiene de la entrada activa en `config.DOMINIOS`. El generador incluye solo las
+hojas activas; las otras hojas fuente quedan intactas.
 
 - **Estructura:** fila 0 = banner; **fila 1 = nombres**; fila 2+ = datos.
 - **Celdas combinadas:** la identidad de proyecto (Mesa, Fábrica, fechas…) aparece
@@ -102,7 +107,7 @@ cada tipo pide.
 | `Habilidades sugerida 1..3` | **no** se usan |
 | `Nivel general skills técnicos`, `Nivel IA` | **no** se usan |
 
-### 2.3 `DATA3_staffq4.xlsx` — hoja única `Hoja 1` = **POOL** de personas disponibles
+### 2.3 `DATA3_staffq4.xlsx` — hoja `Staffing Systems Q4 2026` = **POOL** de personas disponibles
 Staff del Q4 en una sola hoja, con el dominio por persona (ENG/GRM). Es la fuente de
 verdad de quién está disponible, de su dominio y de su tipo interno/externo.
 
@@ -130,7 +135,7 @@ verdad de quién está disponible, de su dominio y de su tipo interno/externo.
 ## 3. Capa 1 · Carga y normalización (`carga.py`)
 
 **Objetivo:** producir dos tablas limpias, `personas` y `slots`, con tipos fijos.
-**Entrada:** los tres Excel. **Salida:** `personas` (DataFrame), `slots` (DataFrame),
+**Entrada:** DATA1, DATA3 y DATA2 recién generado. **Salida:** `personas` (DataFrame), `slots` (DataFrame),
 y un objeto `Reporte` con la traza y la lista de revisión.
 
 ### 3.1 Construcción del pool de personas
@@ -138,12 +143,12 @@ y un objeto `Reporte` con la traza y la lista de revisión.
 Tres pasos encadenados:
 
 **(a) `cargar_staff(rep)` — POOL base desde DATA3.**
-- Lee la hoja única `Hoja 1`, calcula capacidad libre por persona (modo
+- Lee la hoja `Staffing Systems Q4 2026`, calcula capacidad libre por persona (modo
   `compromiso`: libre = 1 − Σ de sus filas).
 - **Consolida** persona presente en varias filas: dirección = la de mayor peso;
   dedicación por SDA sumada.
-- Deriva `es_interno` (autoritativo), `dominio` (real del staff, validado contra
-  `DOMINIOS_VALIDOS`), `ded_por_sda`, `sdas_vigentes_2027` y `release_date`.
+- Filtra las filas por los dominios activos en `config.DOMINIOS` y deriva `es_interno` (autoritativo),
+  `dominio`, `sdas_vigentes_2027` y `release_date`.
 - Si `CAPACIDAD_UNIFORME=True`, fija toda capacidad a 1.0.
 - *Salida:* 1 fila por persona del staff (hoy 214).
 
@@ -158,14 +163,15 @@ Tres pasos encadenados:
 - **Excluye y reporta** (no descarta en silencio):
   - staff sin perfil en DATA1 (no hay skills → inservible);
   - persona con rol fuera de LT/DEV/QA (se registra el rol crudo).
-- Valida cruzada int/ext (staff manda; la discrepancia se reporta).
+- Valida los roles de DATA3 y DATA1: los homologa a LT/DEV/QA, reporta las
+  discrepancias entre fuentes y conserva DATA1 como familia usada por elegibilidad.
 - *Salida:* `personas` (hoy 189).
 
 **(d) `resolver_continuidad(personas, slots, rep)` — continuidad efectiva.**
 - Cruza las SDA de cada persona con las SDA realmente presentes en la demanda
   (si `CONTINUIDAD_SOLO_SI_HAY_DEMANDA`): descarta las SDA de la persona que no
   aparecen en ningún slot.
-- Sobre las que quedan aplica fuerte/débil (`UMBRAL_SDA_FUERTE`) y fija
+- Conserva todas las SDA que quedan, sin umbral de dedicación, y fija
   `sdas_continuidad` y `estado` (`CONTINUIDAD_FIJO` / `CONTINUIDAD_FLEX` /
   `CANDIDATO`). Se ejecuta **después** de `cargar_slots`, porque necesita la demanda.
 
@@ -173,15 +179,12 @@ Tres pasos encadenados:
 
 - Forward-fill de identidad de proyecto (celdas combinadas).
 - Una fila con `Rol` = una necesidad; `Rol` → **familia** del slot.
-- **Multidominio (dominio igual oferta↔demanda):** el dominio de las personas se lee
-  del dato real del staff (DATA3, columna `Dominio`); el de los slots es el **nombre
-  de la hoja** de DATA2. Se leen todas las hojas cuyo nombre esté en
-  `DOMINIOS_VALIDOS`. El prefiltrado exige que persona y slot compartan dominio y
-  descarta (y reporta con causa `dominio`) todo cruce. El pipeline aborta si el staff
-  trae un dominio fuera de `DOMINIOS_VALIDOS`; si un dominio no tiene par
-  oferta↔demanda, lo **avisa** (no aborta).
-- **Grupo de continuidad = la SDA del slot:** `sdas_grupo` = la SDA del propio slot
-  (vacío si `SDATOOL-TBD`/sin SDA). Todos los slots con la misma SDA forman grupo.
+- **Multidominio:** `config.DOMINIOS` filtra las filas de DATA3 y las hojas
+  de DATA2. El dominio del slot procede de la hoja definida en esa configuración; el de las
+  personas, de la columna `Dominio` del staff. El prefiltrado exige coincidencia
+  exacta y descarta pares de dominios distintos.
+- **Grupo de continuidad = equipo:** `sdas_grupo` reúne todas las SDA válidas del
+  equipo (dominio, Mesa, Dirección y Fábrica); queda vacío si ninguna fila tiene SDA.
 - Skills obligatorias = técnicas + funcionales no vacías; sugeridas descartadas.
 - Ventana `[inicio, fin]` → lista de `trimestres` de 2027 (recortada; informativa).
 - **Expansión a plazas de 1 FTE:** por cada unidad en `Internal`/`External` se crea
@@ -196,8 +199,8 @@ Tres pasos encadenados:
 | seniority | `{Junior, Mid-Level, Senior, Lead}`; otro → `DESCONOCIDO` |
 | familia persona | una de LT/DEV/QA; sin mapeo → reporte (no se infiere LT por Lead) |
 | int/ext | autoritativo = Staff Q4 |
-| dominio persona | dato real del staff (DATA3); validado contra `DOMINIOS_VALIDOS` |
-| dominio slot | nombre de la hoja de DATA2 |
+| dominio persona | dato real del staff (DATA3); se conserva si su entrada está activa en `config.DOMINIOS` |
+| dominio slot | prefijo `<dominio>` del nombre de hoja `<dominio> X Mesa` |
 | estado slot | `Stock`/`Flow`; sucio → `Flow` |
 | SDA | solo `SDATOOL-<n>` válido; `TBD`/vacío → sin grupo de continuidad |
 | capacidad | libre = 1 − Σ dedicación; uniforme 100% si el flag está activo |
@@ -322,7 +325,7 @@ Las columnas de lista (`skills_obligatorias`, `trimestres`, `sdas_grupo`,
 | `familia` | enum | **una** de `{LT, DEV, QA}` |
 | `seniority` | enum | `{Junior, Mid-Level, Senior, Lead, DESCONOCIDO}` |
 | `es_interno` | bool | **autoritativo** (staff Q4) |
-| `tipo_recurso_d1` | str | tipo según DATA1 (validación cruzada) |
+| `tipo_recurso_d1` | str | tipo según DATA1 (informativo; sin validación cruzada) |
 | `dominio` | str | dominio **real** del staff (DATA3): `ENG` / `GRM` |
 | `capacidad_libre` | float | FTE libre [0,1] |
 | `release_date` | date? | fecha de liberación (informativa; no filtra) |
@@ -338,7 +341,6 @@ Las columnas de lista (`skills_obligatorias`, `trimestres`, `sdas_grupo`,
 | `slot_id` | str | id de plaza (1 FTE) |
 | `mesa`, `direccion`, `fabrica` | str | identidad (la mesa es única por `(dominio, mesa)`) |
 | `equipo` | str | `(Mesa, Dirección, Fábrica)` |
-| `grupo_mesa_foco` | str | clave legible del proyecto (`dominio \|\| SDA`) |
 | `proyecto` | str | |
 | `rol_slot` | str | rol original |
 | `familia` | enum | **una** de `{LT, DEV, QA}` |
@@ -347,7 +349,7 @@ Las columnas de lista (`skills_obligatorias`, `trimestres`, `sdas_grupo`,
 | `dominio` | str | `ENG` / `GRM` (nombre de la hoja de DATA2) |
 | `estado` | enum | `Stock`/`Flow` |
 | `sda` | str? | SDA del slot |
-| `sdas_grupo` | list[str] | SDA del slot (grupo de continuidad; vacío si sin SDA) |
+| `sdas_grupo` | list[str] | SDA válidas del equipo (dominio, Mesa, Dirección, Fábrica) |
 | `skills_obligatorias` | list[str] | vacío admitido solo para QA |
 | `fecha_inicio_orig`, `fecha_fin_orig` | str | fechas originales |
 | `trimestres` | list[str] | trimestres 2027 cubiertos |
@@ -428,7 +430,7 @@ CP-SAT y MILP optimicen sobre exactamente el mismo universo, ambos deben cumplir
 
 | parámetro | valor por defecto | efecto |
 |---|---|---|
-| `DOMINIOS_VALIDOS` | `{"ENG","GRM"}` | dominios permitidos (multidominio, dominio igual) |
+| `DOMINIOS` | mapa | archivo, hoja fuente y selección de cada dominio |
 | `QA_SIN_SKILLS_OK` | `True` | slot QA sin skills tiene candidatos |
 | `SENIORITY_DURA` | `True` | seniority filtro duro (±1 nivel) |
 | `SKILLS_MIN_OBLIGATORIAS` | `1` | mínimo de skills (no aplica a QA) |
@@ -436,7 +438,6 @@ CP-SAT y MILP optimicen sobre exactamente el mismo universo, ambos deben cumplir
 | `CAPACIDAD_UNIFORME` | `True` | ignora capacidad real (todos 100%) |
 | `SUSTITUCION_INT_EXT` | `True` | permite tipo opuesto salvo LT |
 | `CONTINUIDAD_DURA` | `True` | continuidad de SDA como filtro duro (confinamiento) |
-| `UMBRAL_SDA_FUERTE` | `0.40` | dedicación mínima para SDA "fuerte" |
 | `CONTINUIDAD_SOLO_SI_HAY_DEMANDA` | `True` | SDA cuenta solo si está en la demanda |
 | `APLICAR_LIBERACION` | `False` | regla de liberación por fechas (desactivada) |
 | `EXIGIR_SDA_VIGENTE_2027` | `False` | vigencia de SDA por fecha (desactivada) |
@@ -453,9 +454,9 @@ pip install -r requirements.txt   # pandas, openpyxl
 python -m procesamiento.run                     # desde la raíz del repo
 ```
 
-- Lee los tres Excel de `Data/` (por patrón de nombre `DATA1*`/`DATA2*`/`DATA3*`;
-  si falta alguno, aborta con un mensaje claro) y escribe `golden_set/` en la raíz
-  del repo.
+- Lee DATA1 y DATA3 de `../DATA/`, construye DATA2 desde ENG-Matriz e Iniciativas
+  en `Data/`, y escribe `golden_set/` en la raíz del repo. Si falta una fuente o
+  una hoja requerida, aborta con un mensaje claro.
 - El `resumen.json` sella entrada (conteos) y configuración (parámetros), de modo
   que un golden set es reproducible: mismos Excel + mismos flags ⇒ mismo resultado.
 - La ejecución imprime las tres capas y los conteos, y deja la traza completa en

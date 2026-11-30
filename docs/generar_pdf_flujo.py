@@ -289,16 +289,12 @@ def pagina_continuidad(pdf):
     titulo(ax, 0.95, "4. Continuidad de la SDA — regla dura")
     parrafo(ax, 0.915,
             "La SDA (SDATOOL-#####) es el proyecto. Pertenece a la mesa COMPLETA,\n"
-            "no al cargo: todos los slots con la misma SDA forman su grupo. Quien ya\n"
+            "no al cargo: el equipo (dominio, Mesa, Dirección y Fábrica) agrupa sus SDA.\n"
             "trabaja en una SDA que SIGUE en la demanda, se queda en ella.")
 
     subtitulo(ax, 0.85, "Cómo se elige la SDA de continuidad de cada persona")
-    parrafo(ax, 0.815, "Dos pasos, EN ESTE ORDEN:")
-    bullet(ax, 0.785, "1) Conservar solo las SDA de la persona que ESTÁN en la demanda.")
-    parrafo(ax, 0.758, "    (si su SDA no aparece en ningún slot, su proyecto no continúa).", x=0.09)
-    bullet(ax, 0.725, "2) Sobre las que quedan, aplicar el umbral de dedicación:")
-    formula(ax, 0.69, r"$SDA\ fuerte \Leftrightarrow dedicacion \geq 0.40$", size=12)
-    parrafo(ax, 0.655, "    ≥1 fuerte → todas las fuertes;  0 fuertes → la de mayor dedicación.", x=0.09)
+    parrafo(ax, 0.815, "Se conservan todas las SDA de la persona que ESTÁN en la demanda.")
+    parrafo(ax, 0.785, "Si ninguna aparece en la demanda, la persona queda libre como CANDIDATO.")
 
     subtitulo(ax, 0.60, "Los 3 estados resultantes (columna 'estado')")
     tabla(ax, 0.57,
@@ -310,9 +306,8 @@ def pagina_continuidad(pdf):
 
     subtitulo(ax, 0.44, "Aplicado al ejemplo (P-EJEMPLO)")
     parrafo(ax, 0.405,
-            "Trae AAAA (0.55), BBBB (0.30), CCCC (0.10). Paso 1: solo BBBB está\n"
-            "en la demanda → se descartan AAAA y CCCC (sus proyectos no continúan).\n"
-            "Paso 2: queda 1 sola SDA → es su continuidad aunque sea 'débil'.")
+            "Trae AAAA, BBBB y CCCC. Si AAAA y BBBB están en la demanda, ambas\n"
+            "se conservan como continuidad; CCCC se descarta si no aparece en demanda.")
     caja(ax, 0.1, 0.30, 0.8, 0.055,
          "P-EJEMPLO → estado = CONTINUIDAD_FIJO · SDA = {SDATOOL-BBBB}\n"
          "variable confinada SOLO a los slots DEV de esa SDA · confinado_a_sda = True",

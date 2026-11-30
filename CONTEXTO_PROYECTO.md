@@ -34,7 +34,8 @@ exactamente los mismos candidatos.
 - Pipeline completo y funcional: carga/normalización → prefiltrado → validación.
 - Golden set reproducible en CSV, separado en `golden_set/modelo/` (entrada de los
   modelos) y `golden_set/reportes/` (auditoría).
-- Insumos centralizados en `Data/` (búsqueda por patrón `DATA1*`/`DATA2*`/`DATA3*`).
+- DATA1, DATA3, ENG-Matriz e Iniciativas se leen desde `../DATA/`; el paquete
+  construye DATA2 en `Data/DATA2_demanda_generada.xlsx` antes de procesar.
 - Multidominio (ENG/GRM) con regla dura de dominio igual y aviso de pares
   oferta↔demanda sin correspondencia.
 - Continuidad de SDA como regla dura (confinamiento), resuelta contra la demanda.
@@ -53,9 +54,9 @@ pool— y 7 por dominio).
 ├── DECISIONES.md             D1–D12, decisiones de diseño (conmutables por flag)
 ├── CONTEXTO_PROYECTO.md      este archivo
 ├── requirements.txt          pandas, openpyxl
-├── Data/                     INSUMOS (3 Excel, ignorados por git)
+├── Data/                     DATA2 derivado (ignorado por git)
 ├── procesamiento/            CÓDIGO (paquete Python)
-│   ├── config.py   carga.py   prefiltrado.py   validacion.py
+│   ├── config.py   demanda.py carga.py prefiltrado.py validacion.py
 │   ├── tiempo.py   golden.py  run.py
 ├── docs/                     documentación + diagramas + proceso estándar
 └── golden_set/               SALIDA (ignorada; se regenera)
@@ -67,9 +68,9 @@ pool— y 7 por dominio).
 
 ## 5. Las tres capas (resumen)
 
-1. **Carga/normalización** (`carga.py`): pool = Staff Q4 ⨝ skills de DATA1 por
-   `Código`; demanda DATA2 → plazas de 1 FTE; multidominio (una hoja de DATA2 por
-   dominio); continuidad efectiva resuelta contra la demanda.
+1. **Carga/normalización** (`demanda.py`, `carga.py`): genera DATA2 con `ENG X Mesa`
+   de ENG-Matriz y las hojas `<dominio> X Mesa` de Iniciativas; pool = Staff Q4 ⨝
+   skills de DATA1 por `Código`; demanda → plazas de 1 FTE.
 2. **Prefiltrado** (`prefiltrado.py`): `es_elegible()` aplica las reglas duras
    (familia, LT, dominio, seniority, skills, int/ext, liberación); `score()` calcula
    la preferencia blanda.
@@ -90,7 +91,7 @@ pool— y 7 por dominio).
 
 | flag | valor | significado |
 |---|---|---|
-| `DOMINIOS_VALIDOS` | `{"ENG","GRM"}` | dominios permitidos (multidominio, dominio igual) |
+| `DOMINIOS` | mapa en `config.py` | define dominios, archivo/hoja fuente y selección para la corrida |
 | `QA_SIN_SKILLS_OK` | `True` | slot QA sin skills admite candidatos |
 | `SENIORITY_DURA` | `True` | seniority filtro duro (±1 nivel) |
 | `SKILLS_MIN_OBLIGATORIAS` | `1` | mínimo de skills (no aplica a QA) |
@@ -98,7 +99,6 @@ pool— y 7 por dominio).
 | `CAPACIDAD_UNIFORME` | `True` | ignora capacidad real (todos 100%) |
 | `SUSTITUCION_INT_EXT` | `True` | permite tipo opuesto salvo LT |
 | `CONTINUIDAD_DURA` | `True` | continuidad de SDA como filtro duro (confinamiento) |
-| `UMBRAL_SDA_FUERTE` | `0.40` | dedicación mínima para SDA "fuerte" |
 | `CONTINUIDAD_SOLO_SI_HAY_DEMANDA` | `True` | SDA cuenta solo si está en la demanda |
 | `APLICAR_LIBERACION` | `False` | regla de liberación por fechas (desactivada) |
 | `EXIGIR_SDA_VIGENTE_2027` | `False` | vigencia de SDA por fecha (desactivada) |
@@ -109,8 +109,8 @@ Cambiar una decisión = cambiar un flag y reejecutar. Ningún supuesto se elimin
 
 ```bash
 pip install -r requirements.txt
-# dejar los 3 Excel en Data/ (DATA1*/DATA2*/DATA3*)
-python -m procesamiento.run        # genera golden_set/
+# dejar DATA1*, DATA3*, ENG-Matriz.xlsx e Iniciativas.xlsx en ../DATA/
+python -m procesamiento.run        # genera DATA2 y golden_set/
 ```
 
 ## 9. Pendientes / decisiones abiertas
@@ -120,9 +120,9 @@ python -m procesamiento.run        # genera golden_set/
 - **Nueva data de personas** con roles ya normalizados a LT/DEV/QA: al subirla,
   `golden_set/reportes/revision_personas.csv` no debería tener filas de
   "rol fuera de LT/DEV/QA".
-- **Dominios permitidos**: hoy `{ENG, GRM}`. Para añadir un dominio nuevo, hay que
-  incluirlo en `DOMINIOS_VALIDOS` y asegurarse de que exista la hoja correspondiente
-  en DATA2; si no, el staff de ese dominio aborta la corrida (ver D4).
+- **Dominios seleccionados**: hoy ENG y GRM. Para agregar o activar un dominio,
+  modifica solo el mapa `DOMINIOS` en `config.py`; los demás dominios se excluyen
+  de esa corrida.
 
 ## 10. Forma de trabajo acordada (importante para continuar)
 

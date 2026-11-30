@@ -17,6 +17,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from procesamiento import config as C
+from procesamiento.demanda import generar_data2
 from procesamiento.carga import (Reporte, cargar_skills, cargar_staff,
                                          construir_pool, cargar_slots,
                                          resolver_continuidad)
@@ -42,6 +43,13 @@ def main():
     rep = Reporte()
 
     # ---------- Capa 1: carga + normalización ----------
+    filas_data2 = generar_data2()
+    rep.add(f"DATA2 construido en {C.DATA2_PATH.name} desde las fuentes:")
+    for hoja_salida, detalle in filas_data2.items():
+        rep.add(
+            f"  [{hoja_salida}] {detalle['archivo_fuente']} / "
+            f"{detalle['hoja_fuente']}: {detalle['filas_con_rol']} filas con Rol."
+        )
     staff = cargar_staff(rep)
     skills = cargar_skills(rep)
     personas = construir_pool(staff, skills, rep)
@@ -126,9 +134,8 @@ def main():
             "SKILLS_MIN_OBLIGATORIAS": C.SKILLS_MIN_OBLIGATORIAS,
             "CAPACIDAD_UNIFORME": C.CAPACIDAD_UNIFORME,
             "SUSTITUCION_INT_EXT": C.SUSTITUCION_INT_EXT,
-            "DOMINIOS_VALIDOS": sorted(C.DOMINIOS_VALIDOS),
+            "DOMINIOS_SELECCIONADOS": sorted(C.DOMINIOS_SELECCIONADOS),
             "CONTINUIDAD_DURA": C.CONTINUIDAD_DURA,
-            "UMBRAL_SDA_FUERTE": C.UMBRAL_SDA_FUERTE,
             "QA_SIN_SKILLS_OK": C.QA_SIN_SKILLS_OK,
         },
         "conteos": {

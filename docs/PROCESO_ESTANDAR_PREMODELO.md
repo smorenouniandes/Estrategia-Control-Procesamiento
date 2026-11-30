@@ -71,7 +71,7 @@ están marcadas **[A CONFIRMAR]**; el resto son decisiones técnicas ya fijadas.
 |---|---|---|
 | Lectura de Excel | **pandas** (`read_excel`) | más corto y mantenible; ya es dependencia. Se retira el parser XML propio. |
 | Origen del pool | **Staff Q4 (DATA3)**; las skills de DATA1 se cruzan por `Código` | el staff define disponibilidad real; DATA1 trae ~1.600 perfiles, muchos no asignables |
-| Interno/externo autoritativo | **Staff Q4**, con validación cruzada contra DATA1 que **reporta** contradicciones | el staff manda; la contradicción no se resuelve sola, se marca para revisión |
+| Interno/externo autoritativo | **Staff Q4**; no se contrasta con `Tipo de Recurso` de DATA1 | el staff define el tipo de recurso para asignación |
 | Clasificación de pool | persona del staff sin skills en DATA1 → se excluye y se reporta; persona de DATA1 sin registro de staff → `BACKLOG` (no entra al pool activo) | conserva la trazabilidad de `Optimizacion` |
 | Tiempo | fechas reales parseadas y **recortadas a los 4 trimestres de 2027**; sin fecha válida → los 4 trimestres | más fiel a la demanda que el aplanado uniforme. Hoy las fechas **no filtran** (ver §3.1): solo describen la ventana |
 
@@ -86,13 +86,15 @@ están marcadas **[A CONFIRMAR]**; el resto son decisiones técnicas ya fijadas.
    fuera de ese conjunto → `DESCONOCIDO`.
 5. **Familias de rol que puede cubrir** la persona, vía catálogo único de mapeo
    (§4). Rol basura o no mapeado → sin familias → excluida del pool activo.
-6. **Capacidad libre** por persona en FTE [0,1].
+6. **Validación cruzada de rol:** homologar DATA3 `Rol` y DATA1 `Rol Principal` a
+   LT/DEV/QA; reportar diferencias. DATA1 sigue definiendo la familia de elegibilidad.
+7. **Capacidad libre** por persona en FTE [0,1].
    **[A CONFIRMAR]** hoy `Estrategia&Control` la ignora (todos al 100%). Propuesta:
    usar la capacidad real; si se prefiere simplificar, dejarlo como flag explícito.
-7. **Fecha de liberación**: `release_date` = mayor `Fecha Fin` entre las filas de
+8. **Fecha de liberación**: `release_date` = mayor `Fecha Fin` entre las filas de
    staff Q4 de la persona; sin fecha utilizable → disponible desde el inicio del
    horizonte. Hoy **no filtra** (`APLICAR_LIBERACION=False`): se conserva como dato.
-8. **SDA de la persona y dedicación**: se consolidan todas las filas del staff en
+9. **SDA de la persona y dedicación**: se consolidan todas las filas del staff en
    `{SDA: dedicación}`. La selección de las SDA de continuidad se hace más tarde,
    contra la demanda (§3.1), no aquí.
 
@@ -111,9 +113,9 @@ están marcadas **[A CONFIRMAR]**; el resto son decisiones técnicas ya fijadas.
    cuentan.
 8. **SDATOOL válido** solo si matchea `SDATOOL-<número>`; `SDATOOL-TBD`/vacío → sin
    SDA (no forma grupo de continuidad).
-9. **Grupo de continuidad = la SDA del propio slot** (`sdas_grupo`): todos los slots
-   que comparten una SDA forman grupo, sin importar el rol. El dominio de cada slot
-   es el **nombre de la hoja** de DATA2.
+9. **Grupo de continuidad = equipo** (`sdas_grupo`): cada plaza conserva todas las
+   SDA válidas de su equipo (dominio, Mesa, Dirección y Fábrica), sin importar el rol.
+   El dominio de cada slot es el **nombre de la hoja** de DATA2.
 10. **Trimestres 2027** cubiertos por `[inicio, fin]`, recortados al horizonte (hoy
     informativos, no filtran).
 
@@ -132,7 +134,7 @@ score; **no** decide la asignación.
 | Familia de rol compatible | **dura** | |
 | LT = Lead + interno | **dura** | LT no admite sustitución de tipo |
 | Interno/externo | **dura con sustitución** (salvo LT) | si falta el tipo pedido, se usa el opuesto y se **marca** la sustitución |
-| Dominio igual | **dura** | persona y slot deben compartir dominio (ENG↔ENG, GRM↔GRM); multidominio, nunca se cruza (`DOMINIOS_VALIDOS`) |
+| Dominio igual | **dura** | se filtran DATA3 y demanda por los dominios activos en `config.DOMINIOS`; persona y slot deben compartir dominio |
 | Seniority | **dura, máx. 1 nivel de diferencia** | `SENIORITY_DURA` · además puntúa en el score |
 | Skills obligatorias | **≥1 registrada = dura** | `SKILLS_MIN_OBLIGATORIAS` · el resto puntúa; el nivel no filtra |
 | Continuidad de SDA | **dura (confinamiento)** | con continuidad → solo slots de sus SDA; sin continuidad → libre en su dominio (`CONTINUIDAD_DURA`) |
@@ -233,8 +235,7 @@ de cubrir y por qué) y es el **único insumo del motor**.
 | `rol_slot` | str | |
 | `familia` | enum | **una** de `{LT, DEV, QA}` |
 | `dominio` | str | nombre de la hoja de DATA2 (`ENG`/`GRM`) |
-| `grupo_mesa_foco` | str | clave legible del proyecto (`dominio \|\| SDA`) |
-| `sdas_grupo` | list[str] | SDA del slot (grupo de continuidad; vacío si sin SDA) |
+| `sdas_grupo` | list[str] | SDA válidas del equipo (dominio, Mesa, Dirección, Fábrica) |
 | `seniority_req` | enum | |
 | `requiere_interno` | bool | |
 | `skills_obligatorias` | list[str] | vacío admitido solo para QA |
@@ -260,9 +261,9 @@ supuesto se eliminó, solo se fijó su valor por defecto.
 |---|---|---|---|
 | 1 | Familia de rol | **una sola** `LT/DEV/QA` por persona y por slot; rol fuera de las 3 se reporta | `FAMILIAS_VALIDAS` |
 | 2 | Inferencia LT por Lead | **eliminada** (como Optimizacion) | — |
-| 3 | Dominio | **multidominio** (ENG/GRM en una corrida) con regla dura de dominio igual; aborta si el staff trae un dominio fuera del conjunto | `DOMINIOS_VALIDOS` |
+| 3 | Dominio | **multidominio**; filtra staff y demanda según `config.DOMINIOS` y conserva coincidencia dura persona↔slot | `DOMINIOS` |
 | 4 | QA sin skills | **permitido** (slot QA sin skills tiene candidatos por rol+seniority) | `QA_SIN_SKILLS_OK` |
-| 5 | SDA / continuidad | grupo = **SDA del slot**; continuidad **dura** (confinamiento), efectiva solo si la SDA está en la demanda | `CONTINUIDAD_DURA`, `UMBRAL_SDA_FUERTE`, `CONTINUIDAD_SOLO_SI_HAY_DEMANDA` |
+| 5 | SDA / continuidad | grupo = **equipo**; continuidad **dura** (confinamiento), conserva todas las SDA del equipo que están en la demanda | `CONTINUIDAD_DURA`, `CONTINUIDAD_SOLO_SI_HAY_DEMANDA` |
 | 6 | Base del pool | **Staff Q4** (enriquecido con skills de DATA1) | — |
 | 7 | Fechas | liberación y vigencia de SDA **desactivadas**; la demanda determina la vigencia | `APLICAR_LIBERACION`, `EXIGIR_SDA_VIGENTE_2027` |
 

@@ -130,9 +130,9 @@ def diagrama_tecnico():
     # --- franja 1: entradas (.xlsx) ---
     _band(ax, 0.02, 0.85, 0.96, 0.12, "1 · Entradas (.xlsx en Data/)", C_SRC_E)
     entradas_x = [0.06, 0.37, 0.68]
-    for x, txt in zip(entradas_x, ["DATA1_personas.xlsx\nHoja 1 · 160 cols",
+    for x, txt in zip(entradas_x, ["DATA1_personas.xlsx\nMatriz Skills · 160 cols",
                                    "DATA2_demanda.xlsx\n1 hoja por dominio",
-                                   "DATA3_staffq4.xlsx\nHoja 1"]):
+                                   "DATA3_staffq4.xlsx\nStaffing Systems Q4 2026"]):
         _box(ax, x, 0.865, 0.26, 0.075, txt, C_SRC, C_SRC_E, 8.6)
 
     # --- franja 2: pipeline (columna izquierda, flujo vertical lineal) ---

@@ -9,22 +9,23 @@ from __future__ import annotations
 from pathlib import Path
 
 # --- rutas ---------------------------------------------------------------
-# Los insumos van en la carpeta Data/ en la raíz del repo. Se buscan por patrón
-# de nombre (insensible a mayúsculas) para tolerar variaciones como
-# 'DATA1_personas.xlsx', 'DATA1.xlsx', 'data1_v2.xlsx'... Si hay varios que
-# coincidan, se toma el más reciente. Si no hay ninguno, el pipeline avisa con
-# un mensaje claro indicando dónde dejar el archivo.
-ROOT = Path(__file__).resolve().parent.parent      # raíz del repo
-DATA_DIR = ROOT / "Data"                            # insumos
-OUT_DIR = ROOT / "golden_set"                       # salida en la raíz del repo
+# Los insumos fuente viven en DATA/, al mismo nivel que este repositorio.
+# DATA2 se deriva de ENG-Matriz e Iniciativas y se guarda bajo Data/ del repo,
+# carpeta ignorada por Git.
+ROOT = Path(__file__).resolve().parents[1]          # raíz de Estrategia-Control
+WORKSPACE_ROOT = ROOT.parent
+DATA_DIR = WORKSPACE_ROOT / "DATA"
+GENERATED_DATA_DIR = WORKSPACE_ROOT / "DATA"
+OUT_DIR = WORKSPACE_ROOT / "golden_set"
+DATA2_PATH = GENERATED_DATA_DIR / "DATA2_demanda.xlsx"
 
 
 def _buscar_insumo(patron: str, etiqueta: str) -> Path:
-    """Devuelve el Excel que empieza por `patron` en Data/ (el más reciente)."""
+    """Devuelve el Excel que empieza por `patron` en DATA/ (el más reciente)."""
     if not DATA_DIR.exists():
         raise FileNotFoundError(
             f"No existe la carpeta de insumos: {DATA_DIR}\n"
-            f"Crea la carpeta 'Data/' en la raíz del repo y deja ahí los 3 Excel.")
+            f"Crea la carpeta 'DATA/' en la raíz del workspace y deja ahí los insumos.")
     candidatos = sorted(
         [p for p in DATA_DIR.glob("*.xls*")
          if p.name.lower().startswith(patron.lower())],
@@ -37,10 +38,11 @@ def _buscar_insumo(patron: str, etiqueta: str) -> Path:
     return candidatos[0]
 
 
-# Se resuelven al importar (los 3 Excel deben estar en Data/).
+# DATA1 y DATA3 se resuelven al importar desde el DATA local.
 DATA1_PATH = _buscar_insumo("DATA1", "personas (skills)")
-DATA2_PATH = _buscar_insumo("DATA2", "demanda")
 DATA3_PATH = _buscar_insumo("DATA3", "staff Q4")
+ENG_MATRIZ_PATH = _buscar_insumo("ENG-MATRIZ", "matriz ENG")
+INICIATIVAS_PATH = _buscar_insumo("INICIATIVAS", "iniciativas")
 
 # =========================================================================
 # PARÁMETROS [A CONFIRMAR] — línea base propuesta. Ver §7 del proceso.
@@ -50,24 +52,58 @@ SKILLS_MIN_OBLIGATORIAS = 1      # (2) nº mínimo de skills obligatorias regist
 MODO_SCORE = "lexicografico"     # (3) "lexicografico" | "ponderado"
 CAPACIDAD_UNIFORME = True        # (4) True = ignora capacidad real, todos al 100%
 SUSTITUCION_INT_EXT = True       # (5) permite tipo opuesto salvo LT (se marca)
-# MULTIDOMINIO. La corrida procesa VARIOS dominios en un solo golden set. La regla
-# dura de dominio exige que persona y slot compartan el MISMO dominio (ENG↔ENG,
-# GRM↔GRM): nunca se cruza de dominio. DOMINIOS_VALIDOS es el conjunto permitido;
-# el pipeline valida que los dominios reales de staff y demanda estén dentro de él
-# y que oferta y demanda se correspondan (avisa si un dominio queda sin par).
-DOMINIOS_VALIDOS = {"ENG", "GRM"}
+# --- dominios ------------------------------------------------------------
+# Configura aquí los dominios disponibles: su selección, archivo fuente y hoja.
+# Para agregar uno, añade una entrada y activa `seleccionado`; el resto del
+# procesamiento usa este mapa sin repetir nombres de dominios ni hojas.
+DOMINIOS = {
+    "ENG": {
+        "seleccionado": True,
+        "archivo": ENG_MATRIZ_PATH,
+        "hoja": "ENG X Mesa",
+    },
+    "GRM": {
+        "seleccionado": True,
+        "archivo": INICIATIVAS_PATH,
+        "hoja": "GRM X Mesa",
+    },
+    "FIN": {
+        "seleccionado": False,
+        "archivo": INICIATIVAS_PATH,
+        "hoja": "FIN X Mesa",
+    },
+    "FID": {
+        "seleccionado": False,
+        "archivo": INICIATIVAS_PATH,
+        "hoja": "FID X Mesa",
+    },
+    "TYC": {
+        "seleccionado": False,
+        "archivo": INICIATIVAS_PATH,
+        "hoja": "TYC X Mesa",
+    },
+    "RIC": {
+        "seleccionado": False,
+        "archivo": INICIATIVAS_PATH,
+        "hoja": "RIC X Mesa",
+    },
+    "SEG": {
+        "seleccionado": False,
+        "archivo": INICIATIVAS_PATH,
+        "hoja": "SEG X Mesa",
+    },
+}
+DOMINIOS_SELECCIONADOS = {
+    dominio for dominio, detalle in DOMINIOS.items()
+    if detalle["seleccionado"]
+}
 QA_SIN_SKILLS_OK = True          # (6) QA puede no declarar skills obligatorias
 
 # --- continuidad SDA (regla DURA) ---------------------------------------
 # Una persona con continuidad (>=1 SDA vigente 2027) SOLO es elegible para mesas
 # de SUS SDA; nunca va a una mesa de otra SDA. Sin continuidad -> elegible a
-# cualquier mesa de su dominio. Selección de las SDA de continuidad de la persona:
-#   - SDA "fuerte" = dedicación >= UMBRAL_SDA_FUERTE.
-#   - >=2 fuertes  -> todas las fuertes (las débiles se ignoran).
-#   - 1 fuerte     -> esa.
-#   - 0 fuertes    -> la de mayor dedicación.
+# cualquier mesa de su dominio. Se conservan todas sus SDA presentes en demanda.
 CONTINUIDAD_DURA = True
-UMBRAL_SDA_FUERTE = 0.40
 # Regla de liberación por fechas (release_date persona vs inicio del slot).
 # Desactivada: para este ejercicio no se consideran fechas de inicio/fin de mesa,
 # SDA ni proyecto (sirven para evolutivos/roadmap, que se ajustan después). Basta
@@ -145,7 +181,7 @@ ROL_PERSONA_BASURA = ("na ", "na", "cod eliminado")
 # El staff viene en UNA sola hoja con el dominio por persona (ENG/GRM). La
 # capacidad es '% Dedicación' por fila (modo 'compromiso': libre = 1 - Σ).
 STAFF_INTERNO_VALOR = "interno"
-STAFF_HOJA = "Hoja 1"
+STAFF_HOJA = "Staffing Systems Q4 2026"
 STAFF_COLS = {
     "codigo": "Código", "nombre": "Nombre", "direccion": "Dirección",
     "empresa": "Empresa", "interno": "Interno", "rol": "Rol",
@@ -156,12 +192,9 @@ STAFF_COLS = {
     "fecha_fin": "Fecha Fin Actual",
 }
 
-# --- demanda (DATA2): una hoja por dominio -------------------------------
-# DATA2 trae una hoja por dominio (p. ej. 'ENG', 'GRM'). El DOMINIO de cada mesa
-# es el NOMBRE de la hoja (la hoja 'ENG' no trae columna 'Dominio'; la 'GRM' sí,
-# pero se ignora en favor del nombre de hoja para que el criterio sea uniforme).
-# Las columnas se leen por NOMBRE (no por posición), porque difieren entre hojas.
-# El nombre de hoja debe estar en DOMINIOS_VALIDOS.
+# --- demanda (DATA2) ------------------------------------------------------
+# Cada dominio tiene una hoja fuente configurada en DOMINIOS. El dominio del slot
+# se toma de esa configuración; una columna 'Dominio' de la fuente no la reemplaza.
 DEMANDA_HEADER_FILA = 1                      # cabecera en la 2ª fila (0-indexado)
 DEMANDA_COLS = {
     "mesa": "Mesa",
@@ -182,9 +215,9 @@ DEMANDA_SKILL_PREFIJOS = ("Habilidades técnicas obligatorias",
                           "Habilidades funcionales obligatorias")
 
 # --- dominio -------------------------------------------------------------
-# MULTIDOMINIO (ver DOMINIOS_VALIDOS arriba). El dominio de la OFERTA (personas)
+# MULTIDOMINIO (ver DOMINIOS arriba). El dominio de la OFERTA (personas)
 # se lee del dato REAL del staff (DATA3, columna 'Dominio'). El dominio de la
-# DEMANDA (slots) es el NOMBRE de la hoja de DATA2. La regla dura exige que
+# DEMANDA (slots) es el prefijo del nombre de hoja DATA2. La regla dura exige que
 # persona y slot compartan dominio; se descarta (y reporta) todo cruce.
 
 # --- tiempo --------------------------------------------------------------

@@ -5,6 +5,8 @@ según §2 del proceso estándar. Toda transformación se acumula en un reporte.
 """
 from __future__ import annotations
 import re
+import unicodedata
+import zipfile
 from dataclasses import dataclass, field
 import pandas as pd
 
@@ -74,13 +76,42 @@ def familia_persona(rol) -> str | None:
 # 1a. Skills (DATA1) como tabla de consulta por Código
 # =========================================================================
 def cargar_skills(rep: Reporte) -> pd.DataFrame:
-    # Cabecera en la 1ª fila (0-indexado); datos desde la 2ª.
-    # Columnas 0..5 = identidad (Código, Nombre, Tipo, Empresa, Rol, Nivel);
-    # 6.. = skills. Se toman como skill las columnas con nombre de texto cuyo
-    # contenido sea la escala 0-4, hasta la 1ª columna no-skill de la cola.
-    raw = pd.read_excel(C.DATA1_PATH, sheet_name="Hoja 1", header=None)
-    nombres = raw.iloc[0].tolist()
-    data = raw.iloc[1:].reset_index(drop=True)
+    libro = pd.ExcelFile(C.DATA1_PATH)
+    preferidas = ["Matriz Skills", "Hoja 1"]
+    hojas = [hoja for hoja in preferidas if hoja in libro.sheet_names]
+    hojas += [hoja for hoja in libro.sheet_names if hoja not in hojas]
+    columnas_requeridas = {"codigo", "nombre", "rol principal", "nivel del rol actual"}
+    hoja_data = None
+    fila_header = None
+    raw = None
+
+    def clave(valor) -> str:
+        if valor is None or pd.isna(valor):
+            return ""
+        texto = unicodedata.normalize("NFKD", str(valor))
+        texto = "".join(c for c in texto if not unicodedata.combining(c))
+        return re.sub(r"\s+", " ", texto).strip().casefold()
+
+    for hoja in hojas:
+        candidato = pd.read_excel(C.DATA1_PATH, sheet_name=hoja, header=None)
+        for indice, fila in candidato.iterrows():
+            encabezados = {clave(valor) for valor in fila.values if pd.notna(valor)}
+            if columnas_requeridas.issubset(encabezados):
+                raw = candidato
+                hoja_data = hoja
+                fila_header = indice
+                break
+        if raw is not None:
+            break
+
+    if raw is None or fila_header is None:
+        raise ValueError(
+            "DATA1 no tiene una hoja con encabezados Código, Nombre, Rol Principal "
+            "y Nivel del Rol Actual."
+        )
+
+    nombres = raw.iloc[fila_header].tolist()
+    data = raw.iloc[fila_header + 1:].reset_index(drop=True)
     data.columns = nombres
 
     id_cols = nombres[:6]
@@ -88,12 +119,8 @@ def cargar_skills(rep: Reporte) -> pd.DataFrame:
     # al topar las columnas de resumen de la cola ('Códigos ...', 'Resumen ...').
     skill_cols = []
     for i, c in enumerate(nombres):
-        if i < 6 or not isinstance(c, str):
-            continue
-        cl = c.strip().lower()
-        if cl.startswith(("códigos", "codigos", "resumen")):
-            break
-        skill_cols.append(c)
+        if 6 <= i <= 158 and isinstance(c, str):
+            skill_cols.append(c)
 
     df = pd.DataFrame()
     df["codigo"] = data[id_cols[0]].astype("string").str.strip()
@@ -110,7 +137,8 @@ def cargar_skills(rep: Reporte) -> pd.DataFrame:
     dup = df["codigo"].duplicated(keep="first")
     df = df[~dup].reset_index(drop=True)
     skills_df = skills_df.loc[~dup.values].reset_index(drop=True)
-    rep.add(f"Skills (DATA1): {n0} filas; {int(dup.sum())} códigos duplicados "
+    rep.add(f"Skills (DATA1, hoja '{hoja_data}'): {n0} filas; "
+            f"{int(dup.sum())} códigos duplicados "
             f"eliminados -> {len(df)} perfiles únicos.")
 
     df.attrs["skill_cols"] = skill_cols
@@ -121,12 +149,59 @@ def cargar_skills(rep: Reporte) -> pd.DataFrame:
 # 1a. Staff Q4 (DATA3) = POOL
 # =========================================================================
 def _libre_por_hoja(df, modo, col) -> pd.Series:
-    val = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
+    val = df[col].map(_dedicacion_a_fraccion)
     tmp = pd.DataFrame({"cod": df["_cod"], "val": val})
     if modo == "compromiso":
         comprometido = tmp.groupby("cod")["val"].sum()
         return (1.0 - comprometido).clip(lower=0.0, upper=1.0)
     return tmp.groupby("cod")["val"].min().clip(lower=0.0, upper=1.0)
+
+
+def _dedicacion_a_fraccion(valor) -> float:
+    """Convierte dedicaciones decimales o porcentuales a una fracción 0–1."""
+    if pd.isna(valor):
+        return 0.0
+    texto = str(valor).strip().replace(",", ".")
+    porcentaje = texto.endswith("%")
+    if porcentaje:
+        texto = texto[:-1].strip()
+    try:
+        numero = float(texto)
+    except ValueError:
+        return 0.0
+    if porcentaje or numero > 1:
+        numero /= 100.0
+    return min(1.0, max(0.0, numero))
+
+
+def _leer_staff() -> pd.DataFrame:
+    """Lee DATA3 como Excel o CSV, aunque el CSV tenga extensión .xlsx."""
+    if zipfile.is_zipfile(C.DATA3_PATH):
+        raw = pd.read_excel(
+            C.DATA3_PATH, sheet_name=C.STAFF_HOJA, header=None, dtype=object
+        )
+        columnas = ["" if pd.isna(v) else str(v).strip() for v in raw.iloc[0]]
+        df = raw.iloc[1:].copy()
+        df.columns = columnas
+    else:
+        df = pd.read_csv(
+            C.DATA3_PATH, header=0, dtype=object, encoding="utf-8-sig"
+        )
+        df.columns = ["" if pd.isna(v) else str(v).strip() for v in df.columns]
+    return df
+
+
+def _filtrar_staff_por_dominio(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]:
+    """Conserva las filas de DATA3 de los dominios elegidos para la corrida."""
+    dominios = (
+        df[C.STAFF_COLS["dominio"]].fillna("").astype(str).str.strip().str.upper()
+    )
+    seleccion = dominios.isin(C.DOMINIOS_SELECCIONADOS)
+    omitidos = dominios.loc[~seleccion].replace("", "(sin dominio)").value_counts()
+    conteo_omitidos = {
+        str(dominio): int(cantidad) for dominio, cantidad in omitidos.items()
+    }
+    return df.loc[seleccion].copy(), conteo_omitidos
 
 
 def _sda_de_fila(r, m) -> str | None:
@@ -142,27 +217,29 @@ def _sda_de_fila(r, m) -> str | None:
     return mt.group(1).upper() if mt else None
 
 
-def _sdas_dedicacion_y_release(rep: Reporte) -> tuple[dict, dict]:
-    """(dedicación por SDA y por código, release_date por código).
-
-    Devuelve {codigo: {sda: dedicacion_total}} con TODAS las SDA de la persona
-    (consolidando filas repetidas). NO decide aún fuerte/débil: la selección de
-    continuidad se hace en resolver_continuidad(), que primero filtra por la
-    demanda (Opción A) y luego aplica el umbral sobre lo que queda.
-    release_date = mayor fecha fin entre TODAS las filas de la persona.
-    """
+def _sdas_y_release(rep: Reporte) -> tuple[dict, dict]:
+    """Devuelve las SDA vigentes por código y la última fecha fin por persona."""
     m = C.STAFF_COLS
-    raw = pd.read_excel(C.DATA3_PATH, sheet_name=C.STAFF_HOJA, header=None)
-    hdr = raw.iloc[0].tolist()
-    df = raw.iloc[1:].copy(); df.columns = hdr
+    df = _leer_staff()
+    if not zipfile.is_zipfile(C.DATA3_PATH):
+        rep.add(
+            "DATA3 no es un libro Excel pese a la extensión del archivo; "
+            "se leyó como CSV UTF-8 separado por comas."
+        )
+    columnas_requeridas = {
+        m["codigo"], m["direccion"], m["empresa"], m["interno"], m["rol"],
+        m["dominio"], m["capacidad"][1], m["fecha_fin"], m["proyecto"],
+    }
+    faltantes = sorted(columnas_requeridas - set(df.columns))
+    if faltantes:
+        raise ValueError(f"DATA3 no contiene columnas requeridas: {faltantes}.")
     df = df[df[m["codigo"]].notna()]
+    df, _ = _filtrar_staff_por_dominio(df)
 
-    por_sda: dict[str, dict[str, float]] = {}
+    por_persona: dict[str, set[str]] = {}
     release: dict[str, object] = {}
     for _, r in df.iterrows():
         cod = str(r[m["codigo"]]).strip()
-        ded = pd.to_numeric(r.get(m["capacidad"][1]), errors="coerce")
-        ded = float(ded) if pd.notna(ded) else 0.0
         fin_ord = parse_trimestre(r.get(m["fecha_fin"]))
         fin_date = parse_fecha(r.get(m["fecha_fin"]), fin_trimestre=True)
         if fin_date is not None:
@@ -174,25 +251,40 @@ def _sdas_dedicacion_y_release(rep: Reporte) -> tuple[dict, dict]:
         if vigente:
             sda = _sda_de_fila(r, m)
             if sda:
-                d = por_sda.setdefault(cod, {})
-                d[sda] = d.get(sda, 0.0) + ded
+                por_persona.setdefault(cod, set()).add(sda)
 
-    n_con = len(por_sda)
+    n_con = len(por_persona)
     rep.add(f"Continuidad: {n_con} personas con >=1 SDA registrada.")
-    return por_sda, release
+    return {cod: frozenset(sdas) for cod, sdas in por_persona.items()}, release
 
 
 def cargar_staff(rep: Reporte) -> pd.DataFrame:
     m = C.STAFF_COLS
-    raw = pd.read_excel(C.DATA3_PATH, sheet_name=C.STAFF_HOJA, header=None)
-    hdr = raw.iloc[0].tolist()
-    df = raw.iloc[1:].copy(); df.columns = hdr
+    df = _leer_staff()
+    columnas_requeridas = {
+        m["codigo"], m["direccion"], m["empresa"], m["interno"], m["rol"],
+        m["dominio"], m["capacidad"][1], m["fecha_fin"], m["proyecto"],
+    }
+    faltantes = sorted(columnas_requeridas - set(df.columns))
+    if faltantes:
+        raise ValueError(f"DATA3 no contiene columnas requeridas: {faltantes}.")
     df = df[df[m["codigo"]].notna()].copy()
+    df, omitidos = _filtrar_staff_por_dominio(df)
+    if df.empty:
+        raise ValueError(
+            "DATA3 no tiene personas en los dominios seleccionados "
+            f"{sorted(C.DOMINIOS_SELECCIONADOS)}."
+        )
+    rep.add(
+        f"[dominio] DATA3 conserva {len(df)} filas para "
+        f"{sorted(C.DOMINIOS_SELECCIONADOS)}; filas de otros dominios omitidas: "
+        f"{omitidos or '(ninguna)'}."
+    )
     df["_cod"] = df[m["codigo"]].astype(str).str.strip()
 
     modo, col = m["capacidad"]
     libre = _libre_por_hoja(df, modo, col)
-    val = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
+    val = df[col].map(_dedicacion_a_fraccion)
     tmp = pd.DataFrame({
         "cod": df["_cod"].values,
         "direccion": df[m["direccion"]].astype(str).str.strip().values,
@@ -220,26 +312,18 @@ def cargar_staff(rep: Reporte) -> pd.DataFrame:
     tipo = pool["codigo"].map(attrs_final["interno"]).str.lower()
     pool["es_interno"] = tipo == C.STAFF_INTERNO_VALOR
 
-    # --- dominio REAL de la oferta (staff), validado contra DOMINIOS_VALIDOS ---
+    # --- dominio de la oferta, limitado a los dominios seleccionados ---
     pool["dominio"] = pool["codigo"].map(attrs_final["dominio"]).fillna("")
     presentes = sorted(d for d in pool["dominio"].unique() if d)
     rep.add(f"Dominio(s) reales en el staff: {presentes or ['(vacío)']}.")
-    fuera = [d for d in presentes if d not in C.DOMINIOS_VALIDOS]
-    if fuera:
-        raise ValueError(
-            f"El staff trae dominios {fuera} que no están en DOMINIOS_VALIDOS "
-            f"{sorted(C.DOMINIOS_VALIDOS)}. Añádelos a DOMINIOS_VALIDOS o corrige "
-            f"la data de origen.")
     sin_dom = int((pool["dominio"] == "").sum())
     if sin_dom:
         rep.add(f"[dominio] {sin_dom} personas sin dominio en el staff "
                 f"(no coincidirán; se reportarán en el prefiltrado).")
 
-    ded_por_sda, release = _sdas_dedicacion_y_release(rep)
-    # dedicación por SDA (dict) y conjunto crudo de SDA de la persona
-    pool["ded_por_sda"] = pool["codigo"].map(lambda c: ded_por_sda.get(c, {}))
-    pool["sdas_vigentes_2027"] = pool["ded_por_sda"].map(
-        lambda d: frozenset(d.keys()))
+    sdas_por_persona, release = _sdas_y_release(rep)
+    pool["sdas_vigentes_2027"] = pool["codigo"].map(
+        lambda c: sdas_por_persona.get(c, frozenset()))
     pool["release_date"] = pool["codigo"].map(lambda c: release.get(c))
 
     if C.CAPACIDAD_UNIFORME:
@@ -253,7 +337,7 @@ def cargar_staff(rep: Reporte) -> pd.DataFrame:
 
 
 # =========================================================================
-# 1a. Construir el pool (staff ⨝ skills) con validación cruzada int/ext
+# 1a. Construir el pool (staff ⨝ skills) con validación cruzada de rol
 # =========================================================================
 def construir_pool(staff: pd.DataFrame, skills: pd.DataFrame,
                    rep: Reporte) -> pd.DataFrame:
@@ -268,13 +352,29 @@ def construir_pool(staff: pd.DataFrame, skills: pd.DataFrame,
                 f"en DATA1.")
         pool = pool[~sin_skills].reset_index(drop=True)
 
-    # validación cruzada int/ext (staff = autoritativo; se reporta discrepancia)
-    d1 = pool["tipo_recurso_d1"].astype("string").str.strip().str.lower()
-    d1_interno = d1.eq("interno")
-    discrepa = pool["tipo_recurso_d1"].notna() & (d1_interno != pool["es_interno"])
+    # Homologa ambos roles a LT/DEV/QA y reporta diferencias sin excluir personas.
+    # DATA1 sigue definiendo la familia usada por elegibilidad; DATA3 aporta el rol
+    # de staffing para la validación cruzada.
+    familia_staff = pool["rol_staff"].map(familia_persona)
+    familia_data1 = pool["familia"]
+    comparables = familia_staff.notna() & familia_data1.notna()
+    discrepa = comparables & familia_staff.ne(familia_data1)
     if int(discrepa.sum()):
-        rep.add(f"[int/ext] {int(discrepa.sum())} discrepancias staff vs DATA1 "
-                f"(prevalece staff Q4).")
+        rep.add(
+            f"[rol] {int(discrepa.sum())} discrepancias de familia entre "
+            "DATA3.Rol y DATA1.Rol Principal; para elegibilidad se conserva "
+            "la familia de DATA1."
+        )
+    rol_staff_informado = (
+        pool["rol_staff"].astype("string").str.strip().ne("")
+        & pool["rol_staff"].notna()
+    )
+    sin_familia_staff = rol_staff_informado & familia_staff.isna()
+    if int(sin_familia_staff.sum()):
+        rep.add(
+            f"[rol] {int(sin_familia_staff.sum())} roles de DATA3 no se pudieron "
+            "homologar a LT/DEV/QA; se conservan y no se comparan."
+        )
 
     # sin familia LT/DEV/QA -> no asignable. Se REPORTA con el rol crudo para que
     # se corrija en origen; no se descarta en silencio.
@@ -314,26 +414,16 @@ def resolver_continuidad(personas: pd.DataFrame, slots: pd.DataFrame,
     for g in slots["sdas_grupo"]:
         sda_en_demanda |= set(g) if isinstance(g, (set, frozenset, list, tuple)) else set()
 
-    def _continuidad(ded_por_sda):
-        """Opción A: 1) quedarse con las SDA de la persona que SÍ están en la
-        demanda; 2) sobre esas, aplicar fuerte/débil.
-          - 0 presentes          -> sin continuidad.
-          - >=1 fuerte (>=umbral) -> todas las fuertes presentes.
-          - 0 fuertes             -> la presente de mayor dedicación.
-        """
-        d = dict(ded_por_sda) if isinstance(ded_por_sda, dict) else {}
+    def _continuidad(sdas_persona):
+        """Conserva todas las SDA de la persona que siguen en la demanda."""
+        sdas = set(sdas_persona) if isinstance(
+            sdas_persona, (set, frozenset, list, tuple)) else set()
         if C.CONTINUIDAD_SOLO_SI_HAY_DEMANDA:
-            d = {s: v for s, v in d.items() if s in sda_en_demanda}
-        if not d:
-            return frozenset()
-        fuertes = {s for s, v in d.items() if v >= C.UMBRAL_SDA_FUERTE}
-        if fuertes:
-            return frozenset(fuertes)
-        mayor = max(d.items(), key=lambda kv: kv[1])[0]
-        return frozenset({mayor})
+            sdas &= sda_en_demanda
+        return frozenset(sdas)
 
     personas = personas.copy()
-    personas["sdas_continuidad"] = personas["ded_por_sda"].map(_continuidad)
+    personas["sdas_continuidad"] = personas["sdas_vigentes_2027"].map(_continuidad)
 
     def _estado(sdas):
         n = len(sdas)
@@ -350,18 +440,16 @@ def resolver_continuidad(personas: pd.DataFrame, slots: pd.DataFrame,
         rep.add(f"[continuidad] {liberadas} personas liberadas a CANDIDATO: "
                 f"ninguna de sus SDA está en la demanda.")
     rep.add(f"Estado continuidad: {personas['estado'].value_counts().to_dict()}.")
-    # 'ded_por_sda' es auxiliar (dict por fila); no va al golden set.
-    personas = personas.drop(columns=["ded_por_sda"])
     return personas
 
 
 # =========================================================================
 # 1b. Demanda / slots (DATA2)
 # =========================================================================
-def _leer_hoja_demanda(dominio: str, rep: Reporte) -> pd.DataFrame:
-    """Lee una hoja de DATA2 (un dominio). Columnas por NOMBRE; dominio = hoja."""
+def _leer_hoja_demanda(dominio: str, hoja: str, rep: Reporte) -> pd.DataFrame:
+    """Lee una hoja de DATA2; el dominio procede del prefijo de su nombre."""
     m = C.DEMANDA_COLS
-    raw = pd.read_excel(C.DATA2_PATH, sheet_name=dominio, header=None)
+    raw = pd.read_excel(C.DATA2_PATH, sheet_name=hoja, header=None)
     hdr = raw.iloc[C.DEMANDA_HEADER_FILA].tolist()
     d2 = raw.iloc[C.DEMANDA_HEADER_FILA + 1:].reset_index(drop=True)
     d2.columns = hdr
@@ -422,32 +510,36 @@ def _leer_hoja_demanda(dominio: str, rep: Reporte) -> pd.DataFrame:
 
 
 def cargar_slots(rep: Reporte) -> pd.DataFrame:
-    # una hoja por dominio; el dominio es el nombre de la hoja
+    # La hoja de cada dominio se toma del mapa central en config.DOMINIOS.
     xl = pd.ExcelFile(C.DATA2_PATH)
-    hojas_dom = [h for h in xl.sheet_names if h.strip().upper() in C.DOMINIOS_VALIDOS]
+    hojas_dom = {}
+    for dominio in sorted(C.DOMINIOS_SELECCIONADOS):
+        hoja = C.DOMINIOS[dominio]["hoja"]
+        if hoja not in xl.sheet_names:
+            raise ValueError(
+                f"DATA2 no contiene la hoja '{hoja}' configurada para '{dominio}'. "
+                f"Hojas disponibles: {xl.sheet_names}."
+            )
+        hojas_dom[dominio] = hoja
     if not hojas_dom:
         raise ValueError(
-            f"DATA2 no tiene hojas de dominio. Hojas={xl.sheet_names}; "
-            f"esperadas (DOMINIOS_VALIDOS)={sorted(C.DOMINIOS_VALIDOS)}.")
-    rep.add(f"Demanda: hojas de dominio leídas = {hojas_dom}.")
+            "No hay dominios seleccionados en config.DOMINIOS.")
+    rep.add(f"Demanda: hojas por dominio leídas = {hojas_dom}.")
 
-    partes = [_leer_hoja_demanda(h.strip().upper(), rep) for h in hojas_dom]
+    partes = [
+        _leer_hoja_demanda(dominio, hoja, rep)
+        for dominio, hoja in hojas_dom.items()
+    ]
     base = pd.concat(partes, ignore_index=True)
     hab_cols = sorted({c for p in partes for c in p.attrs.get("hab_cols", [])})
 
-    # --- grupo de continuidad = la SDA del propio slot ---
-    # La SDA pertenece al PROYECTO/MESA completo, no al cargo de la fila: todos
-    # los slots que comparten una SDA (sin importar rol) forman su grupo. Un slot
-    # sin SDA válida (vacía o SDATOOL-TBD) NO forma grupo: 'sdas_grupo' vacío ->
-    # nadie se ata a él por continuidad, pero sigue siendo cubrible por candidatos
-    # normales. El grupo queda implícitamente separado por dominio porque las SDA
-    # no se comparten entre dominios.
-    base["sdas_grupo"] = base["sda"].map(
-        lambda s: frozenset({s}) if pd.notna(s) else frozenset())
-    # clave legible de proyecto para auditoría (dominio + SDA)
-    base["grupo_mesa_foco"] = base.apply(
-        lambda r: f"{r['dominio']} || {r['sda']}" if pd.notna(r["sda"])
-        else f"{r['dominio']} || (sin SDA)", axis=1)
+    # Cada plaza recibe el conjunto de SDA registradas para su equipo completo.
+    # El equipo incluye Mesa, Dirección y Fábrica; se omiten SDA vacías.
+    # El dominio separa equipos homónimos de ENG y GRM.
+    sdas_por_equipo = base.groupby(["dominio", "equipo"])["sda"].agg(
+        lambda sdas: frozenset(sdas.dropna().unique()))
+    claves_equipo = pd.MultiIndex.from_arrays([base["dominio"], base["equipo"]])
+    base["sdas_grupo"] = [sdas_por_equipo.loc[clave] for clave in claves_equipo]
 
     # expansión a plazas de 1 FTE (una por unidad Internal/External)
     filas = []
@@ -479,6 +571,6 @@ def cargar_slots(rep: Reporte) -> pd.DataFrame:
                 f"externo: {int((~slots['requiere_interno']).sum())}.")
 
     slots.attrs["hab_cols"] = hab_cols
-    # 'sdas_grupo' (consolidada por Mesa+Foco) viaja en cada plaza desde 'base'
-    # y es la base de la continuidad en el prefiltrado.
+    # 'sdas_grupo' (consolidada por equipo) viaja en cada plaza y sostiene
+    # la continuidad en el prefiltrado.
     return slots

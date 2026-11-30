@@ -11,14 +11,14 @@ Implementa el proceso descrito en `PROCESO_ESTANDAR_PREMODELO.md`.
 
 ## Datos y golden set (importante al clonar)
 
-Este repositorio contiene **solo código y documentación**. Por tratarse de datos
-reales de personas del banco, **no se versionan**:
+Los archivos fuente se mantienen fuera del repositorio, en `../DATA/`. Por
+tratarse de datos reales de personas del banco, **no se versionan**:
 
-- los Excel de origen, que van en `Data/` (`Data/DATA1_personas.xlsx`,
-  `Data/DATA2_demanda.xlsx`, `Data/DATA3_staffq4.xlsx`), y
+- `DATA1_personas.xlsx`, `DATA3_staffq4.xlsx`, `ENG-Matriz.xlsx` e `Iniciativas.xlsx`, y
+- el DATA2 generado en `Data/DATA2_demanda_generada.xlsx`,
 - el `golden_set/` generado (contiene códigos y nombres reales).
 
-Ambos están excluidos en `.gitignore`. Quien clone el repo **no encontrará** el
+Todos están excluidos por `.gitignore`. Quien clone el repo **no encontrará** el
 golden set: lo **regenera** localmente. Los Excel se comparten por un canal
 seguro aparte (no por git).
 
@@ -29,10 +29,8 @@ git clone <URL_DEL_REPO>
 cd Estrategia-Control-Procesamiento      # raíz donde está el paquete
 pip install -r requirements.txt
 
-# Deja los tres Excel en la carpeta Data/ (ya existe en el repo):
-#   Data/DATA1_personas.xlsx · Data/DATA2_demanda.xlsx · Data/DATA3_staffq4.xlsx
-# El pipeline los busca por patrón de nombre (DATA1*, DATA2*, DATA3*), así que
-# toleran sufijos de versión.
+# Deja DATA1*, DATA3*, ENG-Matriz.xlsx e Iniciativas.xlsx en ../DATA/.
+# El pipeline construye DATA2_demanda_generada.xlsx en Data/ automáticamente.
 
 python -m procesamiento.run      # crea golden_set/
 ```
@@ -49,9 +47,8 @@ python -m procesamiento.run          # desde la raíz del repo
 cd procesamiento && python run.py
 ```
 
-Lee los Excel de la carpeta `Data/` (`Data/DATA1_personas.xlsx`,
-`Data/DATA2_demanda.xlsx`, `Data/DATA3_staffq4.xlsx`) y escribe el golden set en
-`golden_set/`.
+Lee DATA1 y DATA3 de `../DATA/`, construye DATA2 desde ENG-Matriz e Iniciativas en
+`Data/DATA2_demanda_generada.xlsx` y escribe el golden set en `golden_set/`.
 
 ## Qué produce (golden set)
 
@@ -101,10 +98,9 @@ modelo (CP-SAT / MILP).
 Las decisiones del proceso están expuestas como flags para afinarlas sin tocar
 la lógica (valores por defecto = decisiones de la sesión 24-nov):
 
-- `DOMINIOS_VALIDOS` (set) — dominios permitidos de la corrida (`{"ENG","GRM"}`);
+- `DOMINIOS` (mapa en `config.py`) — dominios, fuentes/hojas y selección de la corrida;
   multidominio en un solo golden set, con regla dura de dominio igual.
 - `CONTINUIDAD_DURA` (bool) — continuidad de SDA como filtro duro (confinamiento).
-- `UMBRAL_SDA_FUERTE` (float) — dedicación mínima para SDA "fuerte" (0.40).
 - `CONTINUIDAD_SOLO_SI_HAY_DEMANDA` (bool) — una SDA cuenta solo si está en la
   demanda; si ninguna lo está, la persona se libera a `CANDIDATO`.
 - `APLICAR_LIBERACION` (bool) — regla de liberación por fechas (hoy `False`).
