@@ -122,7 +122,7 @@ def pagina_portada(pdf):
             "Toma tres Excel (personas, demanda y staff) y produce un 'golden set':\n"
             "el dataset único y validado que consumen los modelos CP-SAT y MILP.\n"
             "Procesa VARIOS dominios (ENG y GRM) en una sola corrida. Se ejecuta\n"
-            "con  python -m procesamiento_inicial.run.")
+            "con  python -m procesamiento.run.")
 
     subtitulo(ax, 0.745, "Orden de ejecución (run.py orquesta todo)")
     y = 0.705

@@ -23,10 +23,10 @@ en cada plaza**; los modelos responden **a quién se asigna**.
 1. **Bases de entrada** — DATA1 (skills por persona), DATA2 (plazas por proyecto),
    DATA3 (pool de staff disponible).
 2. **Procesamiento (reglas de elegibilidad)** — tres capas en cascada:
-   - *Carga y normalización*: el pool es el Staff Q4 enriquecido con skills; un
-     solo dominio por corrida.
+   - *Carga y normalización*: el pool es el Staff Q4 enriquecido con skills;
+     multidominio (ENG/GRM) con regla dura de dominio igual.
    - *Prefiltrado*: reglas duras (familia, LT, dominio, seniority, skills,
-     liberación) que podan, más un score de preferencia blando.
+     continuidad de SDA) que podan, más un score de preferencia blando.
    - *Validación*: matriz de elegibilidad y cobertura con causa por plaza.
 3. **Golden set** — fuente única: `personas`, `slots`, `candidatos`, matriz,
    cobertura, resumen y reportes de revisión.

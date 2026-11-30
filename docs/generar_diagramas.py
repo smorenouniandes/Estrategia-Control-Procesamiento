@@ -69,10 +69,10 @@ def diagrama_funcional():
     # --- banda 2: procesamiento ---
     _band(ax, 0.03, 0.30, 0.60, 0.44, "2 · PROCESAMIENTO (reglas de elegibilidad)", C_PROC_E)
     _box(ax, 0.07, 0.60, 0.52, 0.10,
-         "Carga y normalización\nPool = Staff Q4 enriquecido con skills · un solo dominio",
+         "Carga y normalización\nPool = Staff Q4 enriquecido con skills · multidominio (ENG/GRM)",
          C_PROC, C_PROC_E, 9.5, bold=True)
     _box(ax, 0.07, 0.46, 0.52, 0.10,
-         "Prefiltrado\nReglas DURAS: familia, LT, dominio, seniority, skills, liberación\n+ score de preferencia (blando)",
+         "Prefiltrado\nReglas DURAS: familia, LT, dominio, seniority, skills, continuidad SDA\n+ score de preferencia (blando)",
          C_PROC, C_PROC_E, 9, bold=True)
     _box(ax, 0.07, 0.33, 0.52, 0.09,
          "Validación\nMatriz de elegibilidad + cobertura y causa por plaza",
@@ -131,8 +131,8 @@ def diagrama_tecnico():
     _band(ax, 0.02, 0.85, 0.96, 0.12, "1 · Entradas (.xlsx en Data/)", C_SRC_E)
     entradas_x = [0.06, 0.37, 0.68]
     for x, txt in zip(entradas_x, ["DATA1_personas.xlsx\nHoja 1 · 160 cols",
-                                   "DATA2_demanda.xlsx\nHoja 1",
-                                   "DATA3_staffq4.xlsx\n3 hojas"]):
+                                   "DATA2_demanda.xlsx\n1 hoja por dominio",
+                                   "DATA3_staffq4.xlsx\nHoja 1"]):
         _box(ax, x, 0.865, 0.26, 0.075, txt, C_SRC, C_SRC_E, 8.6)
 
     # --- franja 2: pipeline (columna izquierda, flujo vertical lineal) ---

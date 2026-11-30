@@ -26,11 +26,15 @@ Un rol que no cae en LT/DEV/QA **no se descarta en silencio**: se reporta en
 `revision_personas.csv` con el rol crudo.
 **Flags:** `FAMILIAS_VALIDAS`, catálogos `ROL_SLOT_A_FAMILIA` / `ROL_PERSONA_A_FAMILIA`.
 
-## D4 · Dominio único por corrida, con coincidencia oferta↔demanda
-Un solo dominio por ejecución (no multidominio). El dominio de la **oferta** se lee
-del dato real del staff (DATA3); el de la **demanda** es `DOMINIO_ASIGNACION`. El
-pipeline exige que coincidan y **aborta** si no.
-**Flag:** `DOMINIO_ASIGNACION`.
+## D4 · Multidominio, con regla dura de dominio igual
+La corrida procesa **varios dominios (ENG/GRM) en un solo golden set**. El dominio
+de la **oferta** se lee del dato real del staff (DATA3, columna `Dominio`); el de la
+**demanda** es el **nombre de la hoja** de DATA2. La regla dura exige que persona y
+slot compartan el mismo dominio (ENG↔ENG, GRM↔GRM): nunca se cruza. El pipeline
+valida que los dominios reales de staff y demanda estén dentro del conjunto permitido
+y **aborta** si el staff trae un dominio fuera de él; la falta de par oferta↔demanda
+se **avisa**, no aborta.
+**Flag:** `DOMINIOS_VALIDOS` (`{"ENG", "GRM"}`).
 
 ## D5 · Excepción QA sin skills
 Un slot QA puede no declarar skills obligatorias y aun así tener candidatos (entra
@@ -38,10 +42,33 @@ por rol + seniority). Si declara skills, se exigen. El respaldo sin skills exige
 coincidencia de dominio.
 **Flag:** `QA_SIN_SKILLS_OK`.
 
-## D6 · SDA consolidada por grupo Mesa + Foco
-La continuidad se evalúa contra la **lista deduplicada de SDA del grupo
-(Mesa, Fábrica)**, no contra la SDA individual del slot.
-(No es flag; es parte de la normalización de la demanda.)
+## D6 · Continuidad de SDA como regla dura (confinamiento)
+La SDA (`SDATOOL-#####`) representa un proyecto y pertenece a la mesa/proyecto, no
+al cargo de la fila. El grupo de continuidad de un slot es **su propia SDA**; todos
+los slots que comparten una SDA forman grupo, sin importar el rol. Una persona con
+continuidad (≥1 SDA efectiva) **solo** es elegible para slots de sus SDA
+(`confinado_a_sda`); sin continuidad, es elegible a cualquier mesa de su dominio.
+La continuidad de cada persona se resuelve así: se conservan solo sus SDA que
+**están en la demanda** (ver D6b); sobre esas, si hay ≥1 "fuerte"
+(dedicación ≥ `UMBRAL_SDA_FUERTE`) se toman todas las fuertes, si no, la de mayor
+dedicación. Estados resultantes: `CONTINUIDAD_FIJO` (1 SDA), `CONTINUIDAD_FLEX`
+(≥2), `CANDIDATO` (0). La continuidad es **preferente, no una pre-asignación**: toda
+persona es variable `x[p,s]` del motor; el score la prioriza (peso 1e6).
+**Flags:** `CONTINUIDAD_DURA`, `UMBRAL_SDA_FUERTE`.
+
+## D6b · Continuidad efectiva (solo si la SDA sigue en la demanda)
+Una SDA de la persona cuenta para continuidad **solo si existe en la demanda** (hay
+al menos un slot con esa SDA). Si ninguna de sus SDA está en la demanda, su proyecto
+no continúa en el ejercicio y la persona se **libera** a `CANDIDATO` (compite por
+mesas de su dominio).
+**Flag:** `CONTINUIDAD_SOLO_SI_HAY_DEMANDA`.
+
+## D6c · Fechas de liberación y vigencia de SDA desactivadas
+Para este ejercicio no se consideran fechas de inicio/fin de mesa, SDA ni proyecto:
+basta con que la mesa/SDA siga presente en la demanda. Las columnas de fecha se
+conservan en los CSV como información, pero no filtran. La vigencia de la SDA la
+determina la demanda, no la `Fecha Fin` de la persona.
+**Flags:** `APLICAR_LIBERACION` (`False`), `EXIGIR_SDA_VIGENTE_2027` (`False`).
 
 ## D7 · Seniority como filtro duro
 Seniority dentro de **±1 nivel** es regla dura; además puntúa en el score.

@@ -7,6 +7,9 @@ Data/*
 # Por si algún Excel se deja fuera de Data/ por error:
 *.xlsx
 *.xls
+# Excepción: la plantilla de esquema (solo columnas y ejemplos ficticios, sin
+# datos reales) SÍ se versiona para que cualquiera pueda reproducir el ejercicio.
+!docs/PLANTILLA_DATOS.xlsx
 # Golden set generado: contiene códigos y nombres reales. Es reproducible
 # ejecutando el pipeline sobre los Excel, así que no se versiona.
 golden_set/

@@ -35,8 +35,14 @@ Estrategia-Control-Procesamiento/
 │   └── arquitectura_tecnica.png
 └── golden_set/               SALIDA (ignorada por git; se regenera)
     ├── modelo/     personas.csv · slots.csv · candidatos.csv
-    └── reportes/   cobertura.csv · resumen.json · revision_personas.csv · reporte_normalizacion.txt
+    └── reportes/   cobertura.csv · resumen.json · revision_personas.csv ·
+                    reporte_normalizacion.txt · continuidad_sin_plaza.csv ·
+                    CONTEXTO_MODELO.md
 ```
+
+El procesamiento trabaja **multidominio** (ENG y GRM en una sola corrida) con
+regla dura de dominio igual, y trata la **continuidad de SDA como regla dura**
+(confinamiento). Detalle en `DECISIONES.md`.
 
 ## Datos (importante)
 
@@ -58,9 +64,17 @@ python -m procesamiento.run      # genera golden_set/
 La entrada de los modelos queda en `golden_set/modelo/` (`candidatos.csv` es el
 insumo principal). Los archivos de `golden_set/reportes/` son auditoría.
 
+## Esquema de los insumos (reproducir el ejercicio)
+
+Los Excel reales no se versionan, pero el **esquema** (solo columnas, con filas de
+ejemplo ficticio) sí: `docs/PLANTILLA_DATOS.xlsx`. Muestra la estructura exacta que
+el pipeline espera de DATA1, DATA2 y DATA3 (cabeceras, hojas por dominio, columnas
+usadas vs. ignoradas). Se regenera con `python docs/generar_plantilla_datos.py`.
+
 ## Más información
 
 - **Contexto para retomar el proyecto: `CONTEXTO_PROYECTO.md`** (empieza por aquí).
+- Esquema de los insumos: `docs/PLANTILLA_DATOS.xlsx` (sin datos reales).
 - Decisiones de diseño y flags: `DECISIONES.md`.
 - Reglas de filtrado vs. asignación (inventario completo): `docs/REGLAS_FILTRADO_Y_ASIGNACION.md`.
 - Flujo técnico detallado: `docs/DOCUMENTACION_E2E.md`.

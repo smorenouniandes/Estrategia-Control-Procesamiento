@@ -35,13 +35,16 @@ exactamente los mismos candidatos.
 - Golden set reproducible en CSV, separado en `golden_set/modelo/` (entrada de los
   modelos) y `golden_set/reportes/` (auditoría).
 - Insumos centralizados en `Data/` (búsqueda por patrón `DATA1*`/`DATA2*`/`DATA3*`).
-- Dominio único con validación de coincidencia oferta↔demanda.
+- Multidominio (ENG/GRM) con regla dura de dominio igual y aviso de pares
+  oferta↔demanda sin correspondencia.
+- Continuidad de SDA como regla dura (confinamiento), resuelta contra la demanda.
 - Documentación: E2E, arquitectura con diagramas, proceso estándar, decisiones.
 - Repo en GitHub, con datos sensibles excluidos por `.gitignore`.
 
-**Cifras de la última corrida (data real):** 370 staff → 190 personas asignables ·
-120 plazas · 3.708 candidatos viables (reducción 83,7%) · 89/120 plazas cubribles
-(31 sin candidato por familia: faltan LT y QA en el pool).
+**Cifras de la última corrida (data real, multidominio ENG+GRM):** 214 staff → 189
+personas asignables · 162 plazas · 4.716 candidatos viables (reducción 84,6%) ·
+141/162 plazas cubribles (21 sin candidato: 14 por familia —faltan LT/PO en el
+pool— y 7 por dominio).
 
 ## 4. Estructura del repositorio
 
@@ -57,13 +60,16 @@ exactamente los mismos candidatos.
 ├── docs/                     documentación + diagramas + proceso estándar
 └── golden_set/               SALIDA (ignorada; se regenera)
     ├── modelo/     personas.csv · slots.csv · candidatos.csv
-    └── reportes/   cobertura.csv · resumen.json · revision_personas.csv · reporte_normalizacion.txt
+    └── reportes/   cobertura.csv · resumen.json · revision_personas.csv ·
+                    reporte_normalizacion.txt · continuidad_sin_plaza.csv ·
+                    CONTEXTO_MODELO.md
 ```
 
 ## 5. Las tres capas (resumen)
 
 1. **Carga/normalización** (`carga.py`): pool = Staff Q4 ⨝ skills de DATA1 por
-   `Código`; demanda DATA2 → plazas de 1 FTE; un solo dominio.
+   `Código`; demanda DATA2 → plazas de 1 FTE; multidominio (una hoja de DATA2 por
+   dominio); continuidad efectiva resuelta contra la demanda.
 2. **Prefiltrado** (`prefiltrado.py`): `es_elegible()` aplica las reglas duras
    (familia, LT, dominio, seniority, skills, int/ext, liberación); `score()` calcula
    la preferencia blanda.
@@ -84,13 +90,18 @@ exactamente los mismos candidatos.
 
 | flag | valor | significado |
 |---|---|---|
-| `DOMINIO_ASIGNACION` | `"ENG"` | dominio único de la corrida |
+| `DOMINIOS_VALIDOS` | `{"ENG","GRM"}` | dominios permitidos (multidominio, dominio igual) |
 | `QA_SIN_SKILLS_OK` | `True` | slot QA sin skills admite candidatos |
 | `SENIORITY_DURA` | `True` | seniority filtro duro (±1 nivel) |
 | `SKILLS_MIN_OBLIGATORIAS` | `1` | mínimo de skills (no aplica a QA) |
 | `MODO_SCORE` | `"lexicografico"` | criterio del score |
 | `CAPACIDAD_UNIFORME` | `True` | ignora capacidad real (todos 100%) |
 | `SUSTITUCION_INT_EXT` | `True` | permite tipo opuesto salvo LT |
+| `CONTINUIDAD_DURA` | `True` | continuidad de SDA como filtro duro (confinamiento) |
+| `UMBRAL_SDA_FUERTE` | `0.40` | dedicación mínima para SDA "fuerte" |
+| `CONTINUIDAD_SOLO_SI_HAY_DEMANDA` | `True` | SDA cuenta solo si está en la demanda |
+| `APLICAR_LIBERACION` | `False` | regla de liberación por fechas (desactivada) |
+| `EXIGIR_SDA_VIGENTE_2027` | `False` | vigencia de SDA por fecha (desactivada) |
 
 Cambiar una decisión = cambiar un flag y reejecutar. Ningún supuesto se elimina.
 
@@ -109,8 +120,9 @@ python -m procesamiento.run        # genera golden_set/
 - **Nueva data de personas** con roles ya normalizados a LT/DEV/QA: al subirla,
   `golden_set/reportes/revision_personas.csv` no debería tener filas de
   "rol fuera de LT/DEV/QA".
-- **Multidominio**: hoy descartado por decisión (un dominio por corrida). Si en el
-  futuro se asignan varios dominios juntos, hay que reabrir D4.
+- **Dominios permitidos**: hoy `{ENG, GRM}`. Para añadir un dominio nuevo, hay que
+  incluirlo en `DOMINIOS_VALIDOS` y asegurarse de que exista la hoja correspondiente
+  en DATA2; si no, el staff de ese dominio aborta la corrida (ver D4).
 
 ## 10. Forma de trabajo acordada (importante para continuar)
 

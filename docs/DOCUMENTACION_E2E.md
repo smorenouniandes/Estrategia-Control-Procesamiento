@@ -75,9 +75,11 @@ Catálogo de ~1.680 perfiles con su matriz de skills. **Tabla de consulta por
 - **Valores de skill:** etiquetas `0 - Nulo … 4 - Experto`, enteros, o texto libre.
 - **Supuesto:** si un `Código` está duplicado, se conserva la **primera** aparición.
 
-### 2.2 `DATA2_demanda.xlsx` — hoja `Hoja 1`
-Demanda de plazas por proyecto/mesa. Cada fila con `Rol` es una necesidad; las
-columnas `Internal`/`External` indican cuántos FTE de cada tipo pide.
+### 2.2 `DATA2_demanda.xlsx` — una hoja por dominio (`ENG`, `GRM`)
+Demanda de plazas por proyecto/mesa. **El dominio de cada mesa es el nombre de la
+hoja** (se leen todas las hojas cuyo nombre esté en `DOMINIOS_VALIDOS`). Cada fila
+con `Rol` es una necesidad; las columnas `Internal`/`External` indican cuántos FTE de
+cada tipo pide.
 
 - **Estructura:** fila 0 = banner; **fila 1 = nombres**; fila 2+ = datos.
 - **Celdas combinadas:** la identidad de proyecto (Mesa, Fábrica, fechas…) aparece
@@ -100,22 +102,28 @@ columnas `Internal`/`External` indican cuántos FTE de cada tipo pide.
 | `Habilidades sugerida 1..3` | **no** se usan |
 | `Nivel general skills técnicos`, `Nivel IA` | **no** se usan |
 
-### 2.3 `DATA3_staffq4.xlsx` — 3 hojas = **POOL** de personas disponibles
-Staff del Q4 por dirección. Las tres hojas tienen **esquemas distintos** y se
-homologan a un esquema común. Es la fuente de verdad de quién está disponible y de
-su tipo interno/externo.
+### 2.3 `DATA3_staffq4.xlsx` — hoja única `Hoja 1` = **POOL** de personas disponibles
+Staff del Q4 en una sola hoja, con el dominio por persona (ENG/GRM). Es la fuente de
+verdad de quién está disponible, de su dominio y de su tipo interno/externo.
 
-| Hoja | Clave | Interno/ext | Capacidad | Modo |
-|---|---|---|---|---|
-| `Staff System` | `Código` | `Interno` | `% Dedicación` | compromiso |
-| `Staff Data` | `Codigo` | `Interno/ Externo` | `% Total x usuario` | disponible |
-| `Staff Arquitectura` | `Código` | `Interno` | `% Dedicación` | compromiso |
+| Columna | Uso |
+|---|---|
+| `Código` | clave de cruce con DATA1 |
+| `Nombre` | informativo |
+| `Dirección` | dirección de mayor peso |
+| `Empresa` | informativo |
+| `Interno` | `es_interno` **autoritativo** |
+| `Rol` | informativo (`rol_staff`); la familia viene de DATA1 |
+| `Dominio` | dominio **real** de la persona (ENG/GRM) |
+| `% Dedicación` | capacidad (modo `compromiso`) |
+| `SDATOOL` / `SDATOOL - Proyecto` | SDA de la persona (continuidad) |
+| `Fecha Fin Actual` | `release_date` (informativo; hoy no filtra) |
 
-- **Modo `compromiso`:** la columna es la dedicación ya ocupada → libre = 1 − Σ.
-- **Modo `disponible`:** la columna ya es la disponibilidad → libre = valor.
-- Solo `Staff System` trae `Proyecto` + `Fecha Fin Actual`, usados para continuidad
-  (SDA vigente 2027) y fecha de liberación.
-- El mapeo exacto de columnas por hoja vive en `config.STAFF_HOJAS`.
+- **Modo `compromiso`:** la columna `% Dedicación` es la dedicación ya ocupada por
+  fila → capacidad libre = 1 − Σ de la persona.
+- Una persona puede tener **varias filas** (varias SDA); se consolidan: dedicación
+  por SDA sumada, dirección = la de mayor peso, `release_date` = mayor `Fecha Fin`.
+- El mapeo exacto de columnas vive en `config.STAFF_COLS`.
 
 ---
 
@@ -130,19 +138,20 @@ y un objeto `Reporte` con la traza y la lista de revisión.
 Tres pasos encadenados:
 
 **(a) `cargar_staff(rep)` — POOL base desde DATA3.**
-- Lee las 3 hojas, homologa columnas, calcula capacidad libre por hoja según su modo.
-- **Consolida** persona presente en varias hojas: capacidad = **mínimo** (la más
-  restrictiva); dirección = la de mayor peso.
-- Deriva `es_interno` (autoritativo), `dominio` (único de la corrida),
-  `sdas_vigentes_2027` y `release_date`.
+- Lee la hoja única `Hoja 1`, calcula capacidad libre por persona (modo
+  `compromiso`: libre = 1 − Σ de sus filas).
+- **Consolida** persona presente en varias filas: dirección = la de mayor peso;
+  dedicación por SDA sumada.
+- Deriva `es_interno` (autoritativo), `dominio` (real del staff, validado contra
+  `DOMINIOS_VALIDOS`), `ded_por_sda`, `sdas_vigentes_2027` y `release_date`.
 - Si `CAPACIDAD_UNIFORME=True`, fija toda capacidad a 1.0.
-- *Salida:* 1 fila por persona del staff (hoy 370).
+- *Salida:* 1 fila por persona del staff (hoy 214).
 
 **(b) `cargar_skills(rep)` — tabla de consulta desde DATA1.**
 - Normaliza skills a entero 0–4, seniority a vocabulario controlado, y
   `Rol Principal` → **familia única** LT/DEV/QA (`familia_persona`).
 - Deduplica por `Código`.
-- *Salida:* 1 fila por perfil único (hoy 1.677), con 153 columnas `skill::<nombre>`.
+- *Salida:* 1 fila por perfil único (hoy 1.679), con las columnas `skill::<nombre>`.
 
 **(c) `construir_pool(staff, skills, rep)` — cruce `staff ⨝ skills` por `codigo`.**
 - *left join* del staff con las skills.
@@ -150,25 +159,34 @@ Tres pasos encadenados:
   - staff sin perfil en DATA1 (no hay skills → inservible);
   - persona con rol fuera de LT/DEV/QA (se registra el rol crudo).
 - Valida cruzada int/ext (staff manda; la discrepancia se reporta).
-- *Salida:* `personas` (hoy 190).
+- *Salida:* `personas` (hoy 189).
+
+**(d) `resolver_continuidad(personas, slots, rep)` — continuidad efectiva.**
+- Cruza las SDA de cada persona con las SDA realmente presentes en la demanda
+  (si `CONTINUIDAD_SOLO_SI_HAY_DEMANDA`): descarta las SDA de la persona que no
+  aparecen en ningún slot.
+- Sobre las que quedan aplica fuerte/débil (`UMBRAL_SDA_FUERTE`) y fija
+  `sdas_continuidad` y `estado` (`CONTINUIDAD_FIJO` / `CONTINUIDAD_FLEX` /
+  `CANDIDATO`). Se ejecuta **después** de `cargar_slots`, porque necesita la demanda.
 
 ### 3.2 Construcción de los slots (`cargar_slots(rep)`)
 
 - Forward-fill de identidad de proyecto (celdas combinadas).
 - Una fila con `Rol` = una necesidad; `Rol` → **familia** del slot.
-- **Dominio único (coincidencia real oferta↔demanda):** el dominio de las
-  personas se lee del dato real del staff (DATA3, columna `Dominio`); el de los
-  slots es `DOMINIO_ASIGNACION` (DATA2 no trae dominio). El pipeline exige que el
-  dominio del staff sea único y **coincida** con `DOMINIO_ASIGNACION`; si no,
-  aborta. El filtro de dominio en el prefiltrado descarta (y reporta) a quien no
-  coincida.
-- **SDA consolidada por grupo `(Mesa, Fábrica)`:** `sdas_grupo` = conjunto
-  deduplicado de SDA válidas del grupo (base de la continuidad).
+- **Multidominio (dominio igual oferta↔demanda):** el dominio de las personas se lee
+  del dato real del staff (DATA3, columna `Dominio`); el de los slots es el **nombre
+  de la hoja** de DATA2. Se leen todas las hojas cuyo nombre esté en
+  `DOMINIOS_VALIDOS`. El prefiltrado exige que persona y slot compartan dominio y
+  descarta (y reporta con causa `dominio`) todo cruce. El pipeline aborta si el staff
+  trae un dominio fuera de `DOMINIOS_VALIDOS`; si un dominio no tiene par
+  oferta↔demanda, lo **avisa** (no aborta).
+- **Grupo de continuidad = la SDA del slot:** `sdas_grupo` = la SDA del propio slot
+  (vacío si `SDATOOL-TBD`/sin SDA). Todos los slots con la misma SDA forman grupo.
 - Skills obligatorias = técnicas + funcionales no vacías; sugeridas descartadas.
-- Ventana `[inicio, fin]` → lista de `trimestres` de 2027 (recortada).
+- Ventana `[inicio, fin]` → lista de `trimestres` de 2027 (recortada; informativa).
 - **Expansión a plazas de 1 FTE:** por cada unidad en `Internal`/`External` se crea
   un `slot_id` con `requiere_interno` True/False.
-- *Salida:* `slots` (hoy 120 plazas desde 114 filas de demanda).
+- *Salida:* `slots` (hoy 162 plazas desde 156 filas de demanda).
 
 ### 3.3 Reglas de normalización aplicadas
 
@@ -178,11 +196,12 @@ Tres pasos encadenados:
 | seniority | `{Junior, Mid-Level, Senior, Lead}`; otro → `DESCONOCIDO` |
 | familia persona | una de LT/DEV/QA; sin mapeo → reporte (no se infiere LT por Lead) |
 | int/ext | autoritativo = Staff Q4 |
-| dominio persona | dato real del staff (DATA3); debe coincidir con el de la corrida |
+| dominio persona | dato real del staff (DATA3); validado contra `DOMINIOS_VALIDOS` |
+| dominio slot | nombre de la hoja de DATA2 |
 | estado slot | `Stock`/`Flow`; sucio → `Flow` |
-| SDA | solo `SDATOOL-<n>` válido |
-| capacidad | mínimo entre hojas; uniforme 100% si el flag está activo |
-| tiempo | trimestres 2027, recortado; sin fecha → los 4 trimestres |
+| SDA | solo `SDATOOL-<n>` válido; `TBD`/vacío → sin grupo de continuidad |
+| capacidad | libre = 1 − Σ dedicación; uniforme 100% si el flag está activo |
+| tiempo | trimestres 2027, recortado; sin fecha → los 4 trimestres (informativo) |
 
 ---
 
@@ -196,7 +215,8 @@ Tres pasos encadenados:
 Se evalúan en orden barato→caro; la primera que falla da la causa de rechazo:
 
 1. **slot sin familia** → descarta el slot.
-2. **dominio** — persona y slot deben coincidir en el dominio activo.
+2. **dominio** — persona y slot deben compartir dominio (ENG↔ENG, GRM↔GRM); nunca
+   se cruza entre dominios.
 3. **familia** — la familia única de la persona debe ser la del slot.
    - **LT**: además exige persona de familia LT, **Lead**, **interna**, y slot
      interno (LT no admite sustitución de tipo).
@@ -204,8 +224,11 @@ Se evalúan en orden barato→caro; la primera que falla da la causa de rechazo:
      (se marca la sustitución); si no, se rechaza.
 4. **seniority** (si `SENIORITY_DURA`) — máx. 1 nivel de diferencia; sin dato rechaza.
 5. **skills** — ≥ `SKILLS_MIN_OBLIGATORIAS` registradas. **Excepción QA:** un slot
-   QA sin skills declaradas pasa (si `QA_SIN_SKILLS_OK`).
-6. **liberación** — la persona debe estar libre al inicio del slot.
+   QA sin skills declaradas pasa (si `QA_SIN_SKILLS_OK`), exigiendo dominio.
+6. **liberación** — solo si `APLICAR_LIBERACION` (hoy **desactivada**): no filtra.
+7. **continuidad** (si `CONTINUIDAD_DURA`) — persona con continuidad solo es elegible
+   para slots de sus SDA (`sdas_continuidad ∩ sdas_grupo`); sin continuidad, libre en
+   su dominio.
 
 ### 4.2 Score blando — `score(persona, slot) → dict`
 
@@ -225,7 +248,7 @@ Componentes: `continuidad`, `dominio`, `n_skills_cubiertas`, `n_obligatorias`,
 `persona×slot` elegible) y un `reporte` con: combinaciones posibles vs. viables,
 % de reducción, candidatos por slot, **causa por slot** y slots sin candidato.
 
-*Corrida actual:* 22.800 combinaciones posibles → 3.708 viables (**reducción 83,7%**).
+*Corrida actual:* 30.618 combinaciones posibles → 4.716 viables (**reducción 84,6%**).
 
 ---
 
@@ -246,8 +269,8 @@ poda. **Salida:** matriz, cobertura, resumen.
 Esta capa es un **entregable de valor**: dice qué demanda es imposible de cubrir y
 por qué, antes de optimizar.
 
-*Corrida actual:* 89/120 slots cubribles; 31 sin candidato por `familia` (20 LT,
-11 QA), reflejo de que el pool LT real (8 Lead internos) no alcanza para 31 slots LT.
+*Corrida actual:* 141/162 slots cubribles; 21 sin candidato (14 por `familia` —LT y
+PO que el pool no cubre—, 7 por `dominio`).
 
 ---
 
@@ -278,7 +301,9 @@ Las columnas de lista (`skills_obligatorias`, `trimestres`, `sdas_grupo`,
 | `cobertura.csv` | `reportes/` | auditoría | cobertura y causa por slot |
 | `resumen.json` | `reportes/` | auditoría | parámetros, conteos, resumen de cobertura |
 | `revision_personas.csv` | `reportes/` | auditoría | excluidos con motivo |
+| `continuidad_sin_plaza.csv` | `reportes/` | auditoría | personas con continuidad sin slot compatible para su rol |
 | `reporte_normalizacion.txt` | `reportes/` | auditoría | traza de transformaciones |
+| `CONTEXTO_MODELO.md` | `reportes/` | guía | cómo debe leer y usar el golden set el modelo |
 
 > La matriz de elegibilidad `[persona × slot]` **no se materializa** como archivo:
 > es equivalente a `candidatos` (misma relación en forma booleana). Si un modelo la
@@ -298,29 +323,31 @@ Las columnas de lista (`skills_obligatorias`, `trimestres`, `sdas_grupo`,
 | `seniority` | enum | `{Junior, Mid-Level, Senior, Lead, DESCONOCIDO}` |
 | `es_interno` | bool | **autoritativo** (staff Q4) |
 | `tipo_recurso_d1` | str | tipo según DATA1 (validación cruzada) |
-| `dominio` | str | dominio **real** del staff (DATA3); debe coincidir con `DOMINIO_ASIGNACION` |
+| `dominio` | str | dominio **real** del staff (DATA3): `ENG` / `GRM` |
 | `capacidad_libre` | float | FTE libre [0,1] |
-| `release_date` | date? | fecha de liberación |
-| `sdas_vigentes_2027` | list[str] | para continuidad |
-| `skill::<nombre>` | int 0–4 | 153 columnas, una por skill |
+| `release_date` | date? | fecha de liberación (informativa; no filtra) |
+| `sdas_vigentes_2027` | list[str] | todas las SDA de la persona (informativo) |
+| `sdas_continuidad` | list[str] | SDA efectivas de continuidad (cruzadas con la demanda) |
+| `estado` | enum | `CONTINUIDAD_FIJO` / `CONTINUIDAD_FLEX` / `CANDIDATO` |
+| `skill::<nombre>` | int 0–4 | una columna por skill |
 
 ### 7.2 Esquema de `slots`
 
 | columna | tipo | descripción |
 |---|---|---|
 | `slot_id` | str | id de plaza (1 FTE) |
-| `mesa`, `direccion`, `fabrica` | str | identidad |
+| `mesa`, `direccion`, `fabrica` | str | identidad (la mesa es única por `(dominio, mesa)`) |
 | `equipo` | str | `(Mesa, Dirección, Fábrica)` |
-| `grupo_mesa_foco` | str | `(Mesa, Fábrica)` para consolidar SDA |
+| `grupo_mesa_foco` | str | clave legible del proyecto (`dominio \|\| SDA`) |
 | `proyecto` | str | |
 | `rol_slot` | str | rol original |
 | `familia` | enum | **una** de `{LT, DEV, QA}` |
 | `seniority_req` | enum | seniority pedido |
 | `requiere_interno` | bool | tipo pedido |
-| `dominio` | str | dominio único activo |
+| `dominio` | str | `ENG` / `GRM` (nombre de la hoja de DATA2) |
 | `estado` | enum | `Stock`/`Flow` |
-| `sda` | str? | SDA de la fila |
-| `sdas_grupo` | list[str] | SDA deduplicadas del grupo (continuidad) |
+| `sda` | str? | SDA del slot |
+| `sdas_grupo` | list[str] | SDA del slot (grupo de continuidad; vacío si sin SDA) |
 | `skills_obligatorias` | list[str] | vacío admitido solo para QA |
 | `fecha_inicio_orig`, `fecha_fin_orig` | str | fechas originales |
 | `trimestres` | list[str] | trimestres 2027 cubiertos |
@@ -332,6 +359,9 @@ Las columnas de lista (`skills_obligatorias`, `trimestres`, `sdas_grupo`,
 | `idx_persona` | int | índice en `personas` |
 | `codigo` | str | persona |
 | `slot_id` | str | plaza |
+| `estado` | enum | estado de continuidad de la persona (ver §3.1d) |
+| `decide_modelo` | bool | siempre `True`: toda persona es variable `x[p,s]` |
+| `confinado_a_sda` | bool | `True` si la persona solo puede ir a slots de sus SDA |
 | `continuidad` | 0/1 | SDA de la persona en `sdas_grupo` del slot |
 | `dominio` | 0/1 | afinidad de dominio |
 | `n_skills_cubiertas` | int | skills obligatorias que posee (nivel ≥1) |
@@ -398,13 +428,18 @@ CP-SAT y MILP optimicen sobre exactamente el mismo universo, ambos deben cumplir
 
 | parámetro | valor por defecto | efecto |
 |---|---|---|
-| `DOMINIO_ASIGNACION` | `"ENG"` | dominio único de la corrida (no multidominio) |
+| `DOMINIOS_VALIDOS` | `{"ENG","GRM"}` | dominios permitidos (multidominio, dominio igual) |
 | `QA_SIN_SKILLS_OK` | `True` | slot QA sin skills tiene candidatos |
 | `SENIORITY_DURA` | `True` | seniority filtro duro (±1 nivel) |
 | `SKILLS_MIN_OBLIGATORIAS` | `1` | mínimo de skills (no aplica a QA) |
 | `MODO_SCORE` | `"lexicografico"` | criterio del score |
 | `CAPACIDAD_UNIFORME` | `True` | ignora capacidad real (todos 100%) |
 | `SUSTITUCION_INT_EXT` | `True` | permite tipo opuesto salvo LT |
+| `CONTINUIDAD_DURA` | `True` | continuidad de SDA como filtro duro (confinamiento) |
+| `UMBRAL_SDA_FUERTE` | `0.40` | dedicación mínima para SDA "fuerte" |
+| `CONTINUIDAD_SOLO_SI_HAY_DEMANDA` | `True` | SDA cuenta solo si está en la demanda |
+| `APLICAR_LIBERACION` | `False` | regla de liberación por fechas (desactivada) |
+| `EXIGIR_SDA_VIGENTE_2027` | `False` | vigencia de SDA por fecha (desactivada) |
 
 Cambiar una decisión de negocio = cambiar un flag y reejecutar. Ningún supuesto se
 elimina del código; solo se conmuta su valor.

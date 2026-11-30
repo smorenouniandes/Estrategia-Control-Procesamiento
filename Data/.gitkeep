@@ -7,4 +7,4 @@
 #
 # El pipeline los busca por patrón de nombre (DATA1*, DATA2*, DATA3*), así que
 # toleran sufijos de versión. Luego ejecuta desde la raíz del repo:
-#   python -m procesamiento_inicial.run
+#   python -m procesamiento.run
