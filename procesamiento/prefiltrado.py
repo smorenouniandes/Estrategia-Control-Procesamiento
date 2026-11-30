@@ -99,13 +99,32 @@ def es_elegible(persona_row, slot_row) -> tuple[bool, str]:
         if not slot_row.get("dominio") or persona_row.get("dominio") != slot_row["dominio"]:
             return False, "respaldo_sin_skills_sin_dominio"
 
-    # fecha de liberación
-    rel = persona_row.get("release_date")
-    from .tiempo import parse_fecha, Q1_2027  # import local para evitar ciclo
-    from datetime import date
-    inicio = parse_fecha(slot_row.get("fecha_inicio_orig")) or date(2027, 1, 1)
-    if rel is not None and rel >= inicio:
-        return False, "liberacion"
+    # fecha de liberación (solo si APLICAR_LIBERACION). Desactivada en este
+    # ejercicio: no se consideran fechas de inicio/fin; basta con que la mesa/SDA
+    # siga en la demanda.
+    if C.APLICAR_LIBERACION:
+        rel = persona_row.get("release_date")
+        from .tiempo import parse_fecha  # import local para evitar ciclo
+        from datetime import date
+        inicio = parse_fecha(slot_row.get("fecha_inicio_orig")) or date(2027, 1, 1)
+        if rel is not None and rel >= inicio:
+            return False, "liberacion"
+
+    # continuidad (regla DURA, si CONTINUIDAD_DURA).
+    #   - Persona CON continuidad (>=1 SDA vigente 2027): SOLO elegible para mesas
+    #     cuyo grupo comparte una de SUS SDA. Nunca va a una mesa de otra SDA.
+    #   - Persona SIN continuidad: elegible a cualquier mesa de su dominio
+    #     (ya validado arriba); la continuidad no la restringe.
+    if C.CONTINUIDAD_DURA:
+        # SDA de continuidad EFECTIVAS (ya cruzadas con la demanda en
+        # resolver_continuidad). Fallback a las vigentes si no estuviera el campo.
+        suyos = _como_set(persona_row.get("sdas_continuidad")
+                          if "sdas_continuidad" in persona_row.index
+                          else persona_row.get("sdas_vigentes_2027"))
+        if suyos:                                   # tiene continuidad efectiva
+            grupo = _como_set(slot_row.get("sdas_grupo"))
+            if not (suyos & grupo):
+                return False, "continuidad"
 
     return True, ""
 
@@ -165,18 +184,11 @@ def score(persona_row, slot_row) -> dict:
     dom = int(dominio_afin(persona_row, slot_row))
     sen_estado = seniority_match(persona_row["seniority"], slot_row["seniority_req"])
 
-    # regla 4 (Opción 1): el mínimo deseable es SKILLS_PREFERIDAS (=2). Quien cubre
-    # ese mínimo NO se penaliza; quien cubre menos (p.ej. 1) sí. El fallback a 1
-    # skill lo resuelve el modelo prefiriendo los de >=2 y cayendo a 1 solo si no
-    # hay opción. La excepción QA sin skills obligatorias se trata aparte.
-    cumple_pref_skills = int(len(oblig) == 0 or n_cubiertas >= C.SKILLS_PREFERIDAS)
-
     comp = {
         "continuidad": cont,
         "dominio": dom,
         "n_skills_cubiertas": n_cubiertas,
         "n_obligatorias": len(oblig),
-        "cumple_pref_skills": cumple_pref_skills,   # 1 si cubre >=2 (sin castigo)
         "seniority_match": sen_estado,
         "sustitucion_int_ext": int(es_sustitucion(persona_row, slot_row)),
     }
@@ -185,15 +197,11 @@ def score(persona_row, slot_row) -> dict:
         fs = (n_cubiertas / (len(oblig) * 1.0)) if oblig else 0.5
         fsen = _fit_seniority(persona_row["seniority"], slot_row["seniority_req"])
         base = C.W_FIT_SKILLS * fs + C.W_FIT_SENIORITY * fsen
-        # castigo si no alcanza el mínimo preferido de skills (regla 4)
-        castigo = 0.0 if cumple_pref_skills else C.PENALIZACION_SKILLS_PARCIAL
-        comp["score"] = round(base + (C.BONUS_CONTINUIDAD if cont else 0.0) - castigo, 4)
-    else:  # lexicográfico: continuidad > dominio > cumple_pref_skills > nº skills > seniority
+        comp["score"] = round(base + (C.BONUS_CONTINUIDAD if cont else 0.0), 4)
+    else:  # lexicográfico: continuidad > dominio > skills > seniority
         rango_sen = {"coincide": 3, "por_encima": 2, "por_debajo": 1, "sin_dato": 0}
-        # 'cumple_pref_skills' pesa por encima del conteo lineal: así 2+ skills
-        # siempre gana a 1 skill (castigo de la regla 4), sin mezclar niveles.
-        comp["score"] = (cont * 10_000_000 + dom * 1_000_000
-                         + cumple_pref_skills * 100_000
+        # peso posicional con bases amplias para no mezclar niveles
+        comp["score"] = (cont * 1_000_000 + dom * 10_000
                          + n_cubiertas * 100 + rango_sen[sen_estado])
     return comp
 
@@ -215,8 +223,22 @@ def construir_candidatos(personas: pd.DataFrame, slots: pd.DataFrame):
             ok, causa = es_elegible(p, slot)
             if ok:
                 sc = score(p, slot)
+                # estado del PAR (persona, slot):
+                #   FIJO/FLEX : persona CON continuidad -> variable del modelo pero
+                #     CONFINADA a los slots de su(s) SDA (confinado_a_sda=True). El
+                #     modelo elige CUÁL de sus slots; no puede salir de su SDA.
+                #   CANDIDATO : persona libre dentro de su dominio.
+                # La continuidad es PREFERENTE (el score la prioriza con c·1e6), no
+                # una pre-asignación: TODAS las personas son variables x[p,s].
+                estado_p = p.get("estado", "CANDIDATO")
+                confinado = estado_p in ("CONTINUIDAD_FIJO", "CONTINUIDAD_FLEX")
                 candidatos.append({
                     "idx_persona": i, "codigo": p["codigo"], "slot_id": sid,
+                    "estado": estado_p,
+                    # el modelo SIEMPRE decide (variable x[p,s]); 'confinado_a_sda'
+                    # indica si esa decisión está restringida a los slots de su SDA.
+                    "decide_modelo": True,
+                    "confinado_a_sda": confinado,
                     **sc,
                 })
                 por_slot[sid] += 1

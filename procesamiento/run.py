@@ -18,11 +18,11 @@ if __package__ in (None, ""):
 
 from procesamiento import config as C
 from procesamiento.carga import (Reporte, cargar_skills, cargar_staff,
-                                  construir_pool, cargar_slots,
-                                  asignar_mesa_continuidad)
+                                         construir_pool, cargar_slots,
+                                         resolver_continuidad)
 from procesamiento.prefiltrado import construir_candidatos
 from procesamiento.validacion import (matriz_elegibilidad,
-                                      reporte_cobertura, resumen_cobertura)
+                                              reporte_cobertura, resumen_cobertura)
 from procesamiento.golden import escribir_golden_set
 
 
@@ -45,10 +45,22 @@ def main():
     staff = cargar_staff(rep)
     skills = cargar_skills(rep)
     personas = construir_pool(staff, skills, rep)
-    # el dominio de la demanda debe coincidir con el de la oferta (staff)
-    slots = cargar_slots(rep, dominio_oferta=personas.attrs.get("dominio_oferta"))
-    # mesa de continuidad + capacidad real: cruza SDA de la persona con la demanda
-    personas = asignar_mesa_continuidad(personas, slots, rep)
+    slots = cargar_slots(rep)
+    # continuidad efectiva: cruza las SDA de las personas con las de la demanda
+    personas = resolver_continuidad(personas, slots, rep)
+
+    # correspondencia oferta<->demanda por dominio (aviso, no aborta)
+    dom_oferta = set(personas["dominio"].dropna().unique()) - {""}
+    dom_demanda = set(slots["dominio"].dropna().unique()) - {""}
+    solo_demanda = sorted(dom_demanda - dom_oferta)
+    solo_oferta = sorted(dom_oferta - dom_demanda)
+    if solo_demanda:
+        rep.add(f"[AVISO] dominios con demanda pero SIN oferta de personas "
+                f"(quedarán sin cubrir): {solo_demanda}.")
+    if solo_oferta:
+        rep.add(f"[AVISO] dominios con personas pero SIN demanda "
+                f"(no se usarán): {solo_oferta}.")
+
     print("\n[1] CARGA Y NORMALIZACIÓN")
     print(rep.dump())
 
@@ -72,8 +84,38 @@ def main():
         print(f"  - Sin candidato ({res_cob['slots_sin_candidato']}), causas: "
               f"{res_cob['causas_sin_candidato']}")
 
-    # ---------- golden set ----------
+    # ---------- excepciones de continuidad ----------
+    # Persona CON continuidad (FIJO/FLEX) que no tiene NINGÚN par candidato: su
+    # SDA no abre una plaza compatible con su rol/seniority. No se puede asignar
+    # en este ejercicio; se reporta (no se fuerza, es imposible: no hay slot).
     candidatos_df = pd.DataFrame(candidatos)
+    con_par = set(candidatos_df["codigo"]) if len(candidatos_df) else set()
+    con_cont = personas[personas["estado"].isin(
+        ["CONTINUIDAD_FIJO", "CONTINUIDAD_FLEX"])]
+    sin_plaza = con_cont[~con_cont["codigo"].isin(con_par)].copy()
+    cont_sin_plaza_df = pd.DataFrame(columns=[
+        "codigo", "nombre", "dominio", "familia", "seniority", "estado",
+        "sdas_continuidad", "motivo"])
+    if len(sin_plaza):
+        filas_exc = []
+        for _, p in sin_plaza.iterrows():
+            suyos = set(p["sdas_continuidad"])
+            sus = slots[slots["sdas_grupo"].map(lambda g: bool(set(g) & suyos))]
+            fams = sorted(sus["familia"].dropna().unique().tolist())
+            motivo = (f"Su SDA {sorted(suyos)} no abre plaza compatible con su "
+                      f"rol '{p['familia']}' (familias en la SDA: {fams or 'ninguna'}).")
+            filas_exc.append({
+                "codigo": p["codigo"], "nombre": p.get("nombre"),
+                "dominio": p["dominio"], "familia": p["familia"],
+                "seniority": p["seniority"], "estado": p["estado"],
+                "sdas_continuidad": sorted(suyos), "motivo": motivo,
+            })
+        cont_sin_plaza_df = pd.DataFrame(filas_exc)
+    print("\n[3b] CONTINUIDAD SIN PLAZA")
+    print(f"  - Personas con continuidad sin plaza para su rol: "
+          f"{len(cont_sin_plaza_df)} (ver reportes/continuidad_sin_plaza.csv).")
+
+    # ---------- golden set ----------
     revision_df = pd.DataFrame(rep.revision) if rep.revision else pd.DataFrame(
         columns=["codigo", "nombre", "estado", "motivo"])
     resumen = {
@@ -84,7 +126,9 @@ def main():
             "SKILLS_MIN_OBLIGATORIAS": C.SKILLS_MIN_OBLIGATORIAS,
             "CAPACIDAD_UNIFORME": C.CAPACIDAD_UNIFORME,
             "SUSTITUCION_INT_EXT": C.SUSTITUCION_INT_EXT,
-            "DOMINIO_ASIGNACION": C.DOMINIO_ASIGNACION,
+            "DOMINIOS_VALIDOS": sorted(C.DOMINIOS_VALIDOS),
+            "CONTINUIDAD_DURA": C.CONTINUIDAD_DURA,
+            "UMBRAL_SDA_FUERTE": C.UMBRAL_SDA_FUERTE,
             "QA_SIN_SKILLS_OK": C.QA_SIN_SKILLS_OK,
         },
         "conteos": {
@@ -92,6 +136,7 @@ def main():
             "slots": int(len(slots)),
             "candidatos": int(len(candidatos)),
             "personas_revision": int(len(revision_df)),
+            "continuidad_sin_plaza": int(len(cont_sin_plaza_df)),
         },
         "prefiltrado": {k: v for k, v in pref.items()
                         if k not in ("candidatos_por_slot", "causa_por_slot",
@@ -100,11 +145,12 @@ def main():
     }
 
     escribir_golden_set(C.OUT_DIR, personas, slots, candidatos_df, cob,
-                        resumen, revision_df, rep.dump())
+                        resumen, revision_df, rep.dump(), cont_sin_plaza_df)
     print(f"\n[OK] Golden set -> {C.OUT_DIR}")
     print("     modelo/   (entrada de los modelos):  personas.csv · slots.csv · candidatos.csv")
-    print("     reportes/ (auditoría):               cobertura.csv · resumen.json ·")
-    print("                                          revision_personas.csv · reporte_normalizacion.txt")
+    print("     reportes/ (auditoría):               CONTEXTO_MODELO.md · cobertura.csv ·")
+    print("                                          resumen.json · revision_personas.csv ·")
+    print("                                          reporte_normalizacion.txt")
     linea()
 
 

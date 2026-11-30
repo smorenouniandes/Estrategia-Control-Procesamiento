@@ -101,13 +101,26 @@ modelo (CP-SAT / MILP).
 Las decisiones del proceso están expuestas como flags para afinarlas sin tocar
 la lógica (valores por defecto = decisiones de la sesión 24-nov):
 
-- `DOMINIO_ASIGNACION` (str) — dominio único de la corrida; no multidominio.
+- `DOMINIOS_VALIDOS` (set) — dominios permitidos de la corrida (`{"ENG","GRM"}`);
+  multidominio en un solo golden set, con regla dura de dominio igual.
+- `CONTINUIDAD_DURA` (bool) — continuidad de SDA como filtro duro (confinamiento).
+- `UMBRAL_SDA_FUERTE` (float) — dedicación mínima para SDA "fuerte" (0.40).
+- `CONTINUIDAD_SOLO_SI_HAY_DEMANDA` (bool) — una SDA cuenta solo si está en la
+  demanda; si ninguna lo está, la persona se libera a `CANDIDATO`.
+- `APLICAR_LIBERACION` (bool) — regla de liberación por fechas (hoy `False`).
+- `EXIGIR_SDA_VIGENTE_2027` (bool) — vigencia por fecha (hoy `False`).
 - `QA_SIN_SKILLS_OK` (bool) — un slot QA puede no declarar skills obligatorias.
 - `SENIORITY_DURA` (bool) — seniority como filtro duro (máx. 1 nivel).
 - `SKILLS_MIN_OBLIGATORIAS` (int) — mínimo de skills obligatorias (no aplica a QA).
 - `MODO_SCORE` (`"lexicografico" | "ponderado"`).
 - `CAPACIDAD_UNIFORME` (bool) — ignorar capacidad real (hoy True).
 - `SUSTITUCION_INT_EXT` (bool) — permitir tipo opuesto salvo LT.
+
+Nota: esta versión procesa **varios dominios (ENG/GRM) en una sola corrida** y
+trata la **continuidad de SDA como regla dura** (estados `CONTINUIDAD_FIJO` /
+`CONTINUIDAD_FLEX` / `CANDIDATO`, columna `confinado_a_sda`). Ver
+`docs/flujo_procesamiento_inicial.pdf` y el `reportes/CONTEXTO_MODELO.md` que
+genera cada corrida.
 
 **Familias de asignación:** exactamente tres (`LT`, `DEV`, `QA`), una por persona
 y por slot. No se infiere LT por seniority. Un rol de persona que no caiga en

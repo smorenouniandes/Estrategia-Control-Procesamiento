@@ -37,33 +37,53 @@ def _buscar_insumo(patron: str, etiqueta: str) -> Path:
     return candidatos[0]
 
 
-def rutas_insumos() -> tuple[Path, Path, Path]:
-    """(DATA1 personas, DATA2 demanda, DATA3 staff). Resuelve en tiempo de uso."""
-    return (_buscar_insumo("DATA1", "personas (skills)"),
-            _buscar_insumo("DATA2", "demanda"),
-            _buscar_insumo("DATA3", "staff Q4"))
-
-
-# Rutas concretas, resueltas al importar. Si falta un insumo, el error claro de
-# _buscar_insumo se lanza aquí, antes de empezar a procesar.
-DATA1_PATH, DATA2_PATH, DATA3_PATH = rutas_insumos()
+# Se resuelven al importar (los 3 Excel deben estar en Data/).
+DATA1_PATH = _buscar_insumo("DATA1", "personas (skills)")
+DATA2_PATH = _buscar_insumo("DATA2", "demanda")
+DATA3_PATH = _buscar_insumo("DATA3", "staff Q4")
 
 # =========================================================================
 # PARÁMETROS [A CONFIRMAR] — línea base propuesta. Ver §7 del proceso.
 # =========================================================================
 SENIORITY_DURA = True            # (1) seniority como filtro duro, máx. 1 nivel
-SKILLS_MIN_OBLIGATORIAS = 1      # (2) mínimo DURO de skills para ser elegible (≥1)
-SKILLS_PREFERIDAS = 2            #     preferencia del score: ≥ este nº no se penaliza;
-                                 #     con menos (1) se castiga el peso (regla 4, Opción 1)
+SKILLS_MIN_OBLIGATORIAS = 1      # (2) nº mínimo de skills obligatorias registradas
 MODO_SCORE = "lexicografico"     # (3) "lexicografico" | "ponderado"
-CAPACIDAD_UNIFORME = False       # (4) False = capacidad real por continuidad de SDA
+CAPACIDAD_UNIFORME = True        # (4) True = ignora capacidad real, todos al 100%
 SUSTITUCION_INT_EXT = True       # (5) permite tipo opuesto salvo LT (se marca)
-# Un ÚNICO dominio por corrida (objetivo futuro: multidominio). El dominio se
-# toma del DATO REAL de oferta (staff) y demanda (DATA2); deben coincidir en un
-# único valor. DOMINIO_ASIGNACION es solo el valor ESPERADO: si la data real no
-# coincide con él, el pipeline aborta (protege ante fallo humano de carga).
-DOMINIO_ASIGNACION = "ENG"
+# MULTIDOMINIO. La corrida procesa VARIOS dominios en un solo golden set. La regla
+# dura de dominio exige que persona y slot compartan el MISMO dominio (ENG↔ENG,
+# GRM↔GRM): nunca se cruza de dominio. DOMINIOS_VALIDOS es el conjunto permitido;
+# el pipeline valida que los dominios reales de staff y demanda estén dentro de él
+# y que oferta y demanda se correspondan (avisa si un dominio queda sin par).
+DOMINIOS_VALIDOS = {"ENG", "GRM"}
 QA_SIN_SKILLS_OK = True          # (6) QA puede no declarar skills obligatorias
+
+# --- continuidad SDA (regla DURA) ---------------------------------------
+# Una persona con continuidad (>=1 SDA vigente 2027) SOLO es elegible para mesas
+# de SUS SDA; nunca va a una mesa de otra SDA. Sin continuidad -> elegible a
+# cualquier mesa de su dominio. Selección de las SDA de continuidad de la persona:
+#   - SDA "fuerte" = dedicación >= UMBRAL_SDA_FUERTE.
+#   - >=2 fuertes  -> todas las fuertes (las débiles se ignoran).
+#   - 1 fuerte     -> esa.
+#   - 0 fuertes    -> la de mayor dedicación.
+CONTINUIDAD_DURA = True
+UMBRAL_SDA_FUERTE = 0.40
+# Regla de liberación por fechas (release_date persona vs inicio del slot).
+# Desactivada: para este ejercicio no se consideran fechas de inicio/fin de mesa,
+# SDA ni proyecto (sirven para evolutivos/roadmap, que se ajustan después). Basta
+# con que la mesa/SDA siga presente en la demanda. Las columnas de fecha se
+# conservan en los CSV como información, pero no filtran.
+APLICAR_LIBERACION = False
+# Vigencia de la SDA de la persona. Si False, NO se exige que la fecha fin de la
+# persona sea >= 1Q 2027: la vigencia la determina la demanda (la SDA "sigue" si
+# está en alguna mesa). Si True, se mantiene el filtro de fecha fin >= 1Q 2027.
+EXIGIR_SDA_VIGENTE_2027 = False
+# Continuidad EFECTIVA: una SDA de la persona solo cuenta si existe en la demanda
+# (hay al menos una mesa con esa SDA). Opción A (True): si ninguna de sus SDA está
+# en la demanda, su proyecto no continúa en el ejercicio y la persona se LIBERA
+# (pasa a CANDIDATO, compite por mesas de su dominio). Opción B (False): la SDA
+# ata aunque no haya mesa (la persona puede quedar sin ninguna mesa elegible).
+CONTINUIDAD_SOLO_SI_HAY_DEMANDA = True
 # =========================================================================
 
 # --- escala de skills [BA1/BA2] -----------------------------------------
@@ -121,49 +141,51 @@ ROL_PERSONA_A_FAMILIA = [
 ]
 ROL_PERSONA_BASURA = ("na ", "na", "cod eliminado")
 
-# --- staff Q4 (DATA3) -> esquema común -----------------------------------
-# HOJAS_ACTIVAS define qué hojas del Excel se procesan. Hoy el staff es solo
-# 'Staff System'. Las otras quedan definidas en STAFF_HOJAS por si vuelven a
-# usarse: basta agregarlas a esta lista (Opción A, configurable).
+# --- staff Q4 (DATA3): hoja única ----------------------------------------
+# El staff viene en UNA sola hoja con el dominio por persona (ENG/GRM). La
+# capacidad es '% Dedicación' por fila (modo 'compromiso': libre = 1 - Σ).
 STAFF_INTERNO_VALOR = "interno"
-HOJAS_ACTIVAS = ["Staff System"]
-
-STAFF_HOJAS = {
-    "Staff System": {
-        "codigo": "Código", "nombre": "Nombre", "direccion": "Dirección",
-        "empresa": "Empresa", "interno": "Interno", "rol": "Rol",
-        "dominio": "Dominio",
-        "capacidad": ("compromiso", "% Dedicación"),
-        "proyecto": "Proyecto", "fecha_fin": "Fecha Fin Actual",
-        # columnas para continuidad y capacidad real por SDA
-        "sda": "SDATOOL - Proyecto", "mesa": "Mesa fábrica 2026",
-    },
-    "Staff Data": {
-        "codigo": "Codigo", "nombre": "Nombre", "direccion": "Dirección",
-        "empresa": "Empresa", "interno": "Interno/ Externo", "rol": "Rol",
-        "dominio": "Dominio",
-        "capacidad": ("disponible", "% Total x usuario"),
-        "sda": "SDA", "mesa": "Mesa Asignada",
-    },
-    "Staff Arquitectura": {
-        "codigo": "Código", "nombre": "Nombre", "direccion": "Dirección",
-        "empresa": "Empresa", "interno": "Interno", "rol": "Rol",
-        "dominio": "Dominio",
-        "capacidad": ("compromiso", "% Dedicación"),
-        "sda": "SDATOOL", "mesa": "Mesa Fábrica",
-    },
+STAFF_HOJA = "Hoja 1"
+STAFF_COLS = {
+    "codigo": "Código", "nombre": "Nombre", "direccion": "Dirección",
+    "empresa": "Empresa", "interno": "Interno", "rol": "Rol",
+    "dominio": "Dominio",
+    "capacidad": ("compromiso", "% Dedicación"),
+    "proyecto": "SDATOOL - Proyecto",      # ej. 'SDATOOL-47254$Nombre...'
+    "sda": "SDATOOL",                       # ya viene limpia: 'SDATOOL-47254'
+    "fecha_fin": "Fecha Fin Actual",
 }
 
+# --- demanda (DATA2): una hoja por dominio -------------------------------
+# DATA2 trae una hoja por dominio (p. ej. 'ENG', 'GRM'). El DOMINIO de cada mesa
+# es el NOMBRE de la hoja (la hoja 'ENG' no trae columna 'Dominio'; la 'GRM' sí,
+# pero se ignora en favor del nombre de hoja para que el criterio sea uniforme).
+# Las columnas se leen por NOMBRE (no por posición), porque difieren entre hojas.
+# El nombre de hoja debe estar en DOMINIOS_VALIDOS.
+DEMANDA_HEADER_FILA = 1                      # cabecera en la 2ª fila (0-indexado)
+DEMANDA_COLS = {
+    "mesa": "Mesa",
+    "fabrica": "Foco estratégico (Fábrica)",
+    "sda": "SDATOOL",
+    "proyecto": "Nombre Proyecto",
+    "fecha_inicio": "Fecha Inicio",
+    "fecha_fin": "Fecha Fin",
+    "direccion": "Dirección",
+    "estado": "Estado",
+    "internal": "Internal",
+    "external": "External",
+    "rol": "Rol",
+    "seniority": "Seniority",
+}
+# prefijos de las columnas de skills OBLIGATORIAS del slot (técnicas + funcionales)
+DEMANDA_SKILL_PREFIJOS = ("Habilidades técnicas obligatorias",
+                          "Habilidades funcionales obligatorias")
+
 # --- dominio -------------------------------------------------------------
-# UN solo dominio por corrida (multidominio es objetivo futuro). El dominio se
-# lee del DATO REAL en ambos lados:
-#   - OFERTA (personas): columna 'Dominio' del staff (DATA3).
-#   - DEMANDA (slots):   columna de dominio de DATA2 si existe; si no, Dirección
-#                        mapeada, o DOMINIO_ASIGNACION como último recurso.
-# El pipeline exige que oferta y demanda tengan UN único dominio y que COINCIDAN.
-# Si no coinciden (p. ej. fallo humano al cargar), aborta con mensaje claro.
-# Columna candidata de dominio en la demanda (se usa si está presente):
-DOMINIO_COL_DEMANDA = "Dominio"
+# MULTIDOMINIO (ver DOMINIOS_VALIDOS arriba). El dominio de la OFERTA (personas)
+# se lee del dato REAL del staff (DATA3, columna 'Dominio'). El dominio de la
+# DEMANDA (slots) es el NOMBRE de la hoja de DATA2. La regla dura exige que
+# persona y slot compartan dominio; se descarta (y reporta) todo cruce.
 
 # --- tiempo --------------------------------------------------------------
 TRIMESTRES_2027 = ["1Q 2027", "2Q 2027", "3Q 2027", "4Q 2027"]
@@ -180,5 +202,3 @@ FIT_SENIORITY_POR_ENCIMA = 0.75
 FIT_SENIORITY_PASO_DEBAJO = 0.25
 FIT_SENIORITY_SIN_DATO = 0.5
 BONUS_CONTINUIDAD = 0.15
-# castigo (modo ponderado) a quien no alcanza SKILLS_PREFERIDAS (regla 4)
-PENALIZACION_SKILLS_PARCIAL = 0.30
