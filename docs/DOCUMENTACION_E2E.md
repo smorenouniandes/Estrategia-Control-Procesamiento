@@ -1,5 +1,7 @@
 # Documentación técnica E2E — Procesamiento inicial y Golden Set
 
+> **Contrato vigente del modelo:** consulta [../../Modelo/README.md](../../Modelo/README.md). Las secciones de elegibilidad y scoring anteriores en este documento son históricas; no uses sus flags como configuración activa.
+
 **Proyecto:** Asignación de Talento 2027
 **Componente:** `procesamiento/` — pipeline previo al modelo de optimización
 **Salida:** *golden set*, dataset estandarizado que consumen por igual el modelo

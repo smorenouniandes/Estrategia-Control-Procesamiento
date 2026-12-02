@@ -20,7 +20,10 @@ SUBDIR_REPORTES = "reportes"
 
 # columnas cuyo contenido es lista/set y se serializa como JSON dentro de la celda.
 # 'familia' y 'dominio' son escalares (una sola familia LT/DEV/QA, un solo dominio).
-_COLS_LISTA_PERSONAS = ["sdas_vigentes_2027", "sdas_continuidad"]
+_COLS_LISTA_PERSONAS = [
+    "sdas_vigentes_2027", "sdas_continuidad", "equipos_continuidad",
+    "staffing_assignments",
+]
 _COLS_LISTA_SLOTS = ["skills_obligatorias", "trimestres", "sdas_grupo"]
 
 
@@ -28,7 +31,7 @@ def _jsonify(v):
     if isinstance(v, (set, frozenset)):
         return json.dumps(sorted(v), ensure_ascii=False)
     if isinstance(v, list):
-        return json.dumps(v, ensure_ascii=False)
+        return json.dumps(v, ensure_ascii=False, default=str)
     return v
 
 
@@ -42,7 +45,8 @@ def _csv_friendly(df: pd.DataFrame, cols_lista) -> pd.DataFrame:
 
 def escribir_golden_set(out_dir, personas, slots, candidatos_df,
                         cobertura, resumen, revision_df, reporte_txt,
-                        cont_sin_plaza_df=None):
+                        cont_sin_plaza_df=None, backlog_df=None,
+                        continuidad_ambigua_df=None):
     """Escribe el golden set en CSV, separado en modelo/ y reportes/."""
     out = Path(out_dir)
     modelo = out / SUBDIR_MODELO
@@ -67,6 +71,14 @@ def escribir_golden_set(out_dir, personas, slots, candidatos_df,
             "sdas_continuidad", "motivo"])
     _csv_friendly(cont_sin_plaza_df, ["sdas_continuidad"]).to_csv(
         reportes / "continuidad_sin_plaza.csv", index=False)
+    if backlog_df is None:
+        backlog_df = pd.DataFrame(columns=[
+            "codigo", "nombre", "rol_principal", "familia", "seniority", "motivo"])
+    backlog_df.to_csv(reportes / "backlog.csv", index=False)
+    if continuidad_ambigua_df is None:
+        continuidad_ambigua_df = pd.DataFrame(columns=[
+            "codigo", "nombre", "sda", "equipos_posibles", "motivo"])
+    continuidad_ambigua_df.to_csv(reportes / "continuidad_ambigua.csv", index=False)
     (reportes / "resumen.json").write_text(
         json.dumps(resumen, ensure_ascii=False, indent=2, default=str),
         encoding="utf-8")
@@ -80,8 +92,7 @@ def escribir_golden_set(out_dir, personas, slots, candidatos_df,
 
 
 def _contexto_modelo(personas, slots, candidatos_df, resumen) -> str:
-    """Documento de contexto: qué es cada archivo del golden set y cómo debe
-    usarlo el modelo para asignar correctamente (incluye continuidad de SDA)."""
+    """Documenta el contrato entre Golden Set y el modelo de asignación."""
     n_per = len(personas)
     n_slot = len(slots)
     n_cand = len(candidatos_df)
@@ -91,162 +102,78 @@ def _contexto_modelo(personas, slots, candidatos_df, resumen) -> str:
     n_flex = est.get("CONTINUIDAD_FLEX", 0)
     n_candp = est.get("CANDIDATO", 0)
     doms = sorted(slots["dominio"].dropna().unique().tolist()) if n_slot else []
-    return f"""# Contexto del Golden Set para el modelo de asignación
+    return f"""# Contrato del Golden Set para el MILP
 
 Generado: {resumen.get("generado", "")}
-Dominios de la corrida: {doms}
-Conteos: {n_per} personas · {n_slot} slots · {n_cand} pares candidatos.
-Estados de continuidad: CONTINUIDAD_FIJO={n_fijo} · CONTINUIDAD_FLEX={n_flex} · CANDIDATO={n_candp}.
+Dominios: {doms}
+Conteos: {n_per} personas · {n_slot} plazas · {n_cand} pares.
+Continuidad: {n_fijo} personas con un equipo actual · {n_flex} con varios · {n_candp} sin equipo actual en demanda.
 
-Este documento explica QUÉ es cada archivo que el modelo consume, CÓMO leerlo y
-CÓMO asignar respetando las reglas duras. Léelo antes de construir el modelo.
+`personas.csv`, `slots.csv` y `candidatos.csv` son la entrada única del modelo.
+`candidatos.csv` conserva los pares del mismo dominio y los pares de continuidad
+que pueden relajar el rol. No contiene asignaciones.
 
---------------------------------------------------------------------------
-## 0. Idea general
+El MILP aplica reglas adicionales al construir sus pares: el seniority debe
+estar informado; para asignaciones nuevas admite seniority exacto, un nivel
+superior o uno inferior (este último se penaliza), y excluye diferencias
+mayores. Las asignaciones nuevas requieren al menos una skill obligatoria
+presente: una coincidencia se penaliza y dos o más no; cero no se asigna.
+Cualquier nivel positivo cuenta como presencia, aunque un nivel inferior al
+sugerido por seniority recibe una penalización blanda. Continuidad está exenta
+de la regla de skills y puede conservarse fuera de la banda de seniority.
 
-El golden set NO es una asignación; es el **espacio de decisión ya filtrado**:
-- `personas.csv` = OFERTA (1 fila = 1 persona, 1 FTE).
-- `slots.csv`    = DEMANDA (1 fila = 1 plaza de 1 FTE a cubrir).
-- `candidatos.csv` = pares (persona, slot) que YA cumplen todas las reglas duras,
-  con un `score` de preferencia. Es el insumo PRINCIPAL del modelo.
+## Personas
 
-El modelo define una variable binaria x[p,s] por CADA fila de `candidatos.csv`
-(no por todo el producto persona×slot: lo imposible ya fue podado). Objetivo
-típico: maximizar la suma de `score` de los pares elegidos, sujeto a las
-restricciones de abajo.
+- `codigo`, `dominio`, `familia`, `seniority`, `es_interno` identifican a cada
+  persona. El dominio es un filtro obligatorio.
+- `staffing_assignments` preserva SDA, equipo, dedicación y fechas del Staffing Q4.
+- `equipos_continuidad` lista los equipos actuales que aparecen en la demanda.
+- `skill::<nombre>` conserva los niveles de Matriz de Skills (0–4).
 
---------------------------------------------------------------------------
-## 1. candidatos.csv  (insumo principal)
+## Plazas
 
-Un par = "esta persona PODRÍA cubrir este slot". No es una asignación.
-Columnas:
-- `codigo`, `slot_id`     : identifican a la persona y la plaza del par.
-- `idx_persona`           : índice de la persona en personas.csv (conveniencia).
-- `estado`                : estado de continuidad de la PERSONA (ver §4).
-- `decide_modelo` (bool)  : SIEMPRE True; toda persona es variable x[p,s] (§4).
-- `confinado_a_sda` (bool): True si la persona solo puede ir a slots de su SDA (§4).
-- `continuidad` (0/1)     : 1 si el par honra una SDA de continuidad de la persona.
-- `dominio` (0/1)         : 1 si persona y slot comparten dominio (siempre 1 aquí,
-                            porque el cruce de dominio ya se podó; es informativo).
-- `n_skills_cubiertas`    : skills obligatorias del slot que la persona posee.
-- `n_obligatorias`        : skills obligatorias que pide el slot.
-- `seniority_match`       : coincide / por_encima / por_debajo / sin_dato.
-- `sustitucion_int_ext`   : 1 si se cubre con el tipo (int/ext) opuesto al pedido.
-- `score`                 : preferencia (mayor = mejor). Úsalo en el objetivo.
+Una fila de `slots.csv` es una plaza de 1 FTE e incluye `slot_id`, `equipo`,
+`dominio`, familia/rol, seniority, tipo solicitado, SDA, skills obligatorias,
+fechas y trimestres.
 
-Cómo usarlo:
-- Variables: x[p,s] ∈ {{0,1}} para cada fila.
-- Objetivo:  max  Σ score[p,s] · x[p,s].
+## Pares candidatos
 
---------------------------------------------------------------------------
-## 2. personas.csv  (oferta)
+El procesamiento poda dominio distinto, seniority no identificado, familias
+inválidas y las restricciones LT que siguen siendo duras. Conserva pares con rol
+distinto cuando hay continuidad en el equipo, y también pares con 0 o 1 skills
+para que el MILP aplique sus reglas de asignación. El MILP requiere al menos una
+skill presente para asignaciones nuevas; continuidad está exenta. Para nuevas
+asignaciones también aplica la banda de seniority exacto, +1 o -1; continuidad
+puede conservarse fuera de esa banda y está exenta de la penalización por nivel
+de skill inferior al sugerido.
+Las métricas incluyen continuidad, dedicación, rol, seniority, niveles de skills
+y sustitución interno/externo.
 
-1 fila = 1 persona. Claves para las restricciones:
-- `codigo`       : id único de la persona.
-- `dominio`      : ENG / GRM. Dato real del staff.
-- `familia`      : LT / DEV / QA (una sola por persona).
-- `seniority`    : Junior / Mid-Level / Senior / Lead.
-- `es_interno`   : True/False.
-- `estado`       : CONTINUIDAD_FIJO / CONTINUIDAD_FLEX / CANDIDATO (ver §4).
-- `sdas_continuidad` : JSON con la(s) SDA a la(s) que la persona está ligada (§4).
-- `sdas_vigentes_2027` : JSON con TODAS las SDA que trae la persona (informativo).
-- `skill::<nombre>`  : nivel 0-4 de cada skill (informativo; el filtro de skills
-  ya se aplicó para construir los candidatos).
+## Prioridades del modelo
 
-Restricción de unicidad (1 FTE): cada persona va a lo sumo a un slot:
-    Σ_s x[p,s] ≤ 1   para toda persona p.
+1. Mantener las asignaciones de continuidad por equipo, preservando las externas
+   y usando la mayor dedicación como desempate; continuidad puede superar el rol,
+   el seniority y las skills.
+2. Maximizar las nuevas asignaciones internas.
+3. Maximizar la cobertura global; los externos completan las plazas restantes.
+4. Priorizar rol coincidente, luego seniority exacto, +1 y -1.
+5. En asignaciones nuevas, exigir al menos una skill presente; exactamente una
+   se penaliza incluso si la plaza pide una sola skill, y dos o más no reciben
+   penalización por cantidad. Continuidad está exenta.
+6. Penalizar de forma blanda los niveles inferiores a lo sugerido por seniority;
+   continuidad también está exenta de esta penalización.
 
---------------------------------------------------------------------------
-## 3. slots.csv  (demanda)
+## Reportes
 
-1 fila = 1 plaza de 1 FTE. Claves:
-- `slot_id`      : id único de la plaza.
-- `dominio`      : ENG / GRM = nombre de la hoja de origen.
-- `mesa`         : OJO, NO es única: 'Mesa 1' existe en ENG y en GRM. La clave
-                  única de mesa es la pareja (dominio, mesa).
-- `familia`      : LT / DEV / QA que exige la plaza.
-- `seniority_req`: seniority pedido.
-- `requiere_interno` : True (plaza interna) / False (externa).
-- `sda`          : SDA del slot ('SDATOOL-#####') o vacío si TBD/sin SDA.
-- `sdas_grupo`   : JSON con todas las SDA válidas del equipo (dominio, Mesa,
-                   Dirección y Fábrica); vacío si el equipo no tiene SDA.
-- `skills_obligatorias` : JSON con las skills que pide la plaza.
-
-Restricción de cobertura: cada slot se cubre con a lo sumo una persona:
-    Σ_p x[p,s] ≤ 1   para todo slot s.
-(Un slot sin candidatos queda sin cubrir; ver cobertura.csv para la causa.)
-
---------------------------------------------------------------------------
-## 4. Continuidad de la SDA  (REGLA DURA — leer con cuidado)
-
-La continuidad se agrupa por equipo (dominio, Mesa, Dirección y Fábrica), no por
-rol. `sdas_grupo` contiene todas las SDA válidas de las filas de ese equipo.
-Una persona "con continuidad" ya viene trabajando en una o más de esas SDA.
-
-Cómo se decidió la continuidad de cada persona (ya resuelto en el golden set):
-  1. De las SDA que trae la persona, se conservan solo las que ESTÁN en la
-     demanda (si una SDA suya no aparece en ningún slot, su proyecto no continúa
-     en este ejercicio y esa SDA se descarta).
-  2. Se conservan todas las SDA que quedan; no se aplica umbral de dedicación.
-
-IMPORTANTE: TODAS las personas son variables de decisión x[p,s] (incluidas las de
-continuidad). La continuidad NO es una pre-asignación; es una RESTRICCIÓN DE
-CONFINAMIENTO (a qué slots puede ir) + una PREFERENCIA fuerte (el score prioriza
-la continuidad con el peso c·1e6). Esto evita el error de "fijar" a una persona a
-un slot cuando su SDA tiene varias plazas o cuando compiten varias personas.
-
-Columnas clave en candidatos.csv:
-- `decide_modelo`    : SIEMPRE True. El modelo decide x[p,s] para todos.
-- `confinado_a_sda`  : True si la persona tiene continuidad -> solo puede ir a los
-  slots de SU(S) SDA (las filas de candidatos.csv ya están limitadas a esos; no
-  hay pares de esa persona hacia fuera de su SDA).
-
-Estados (columna `estado` en personas y en candidatos):
-- CONTINUIDAD_FIJO (1 SDA): `confinado_a_sda=True`. El modelo elige en CUÁL de
-  los slots de esa SDA la pone (puede haber varias plazas del mismo rol). No
-  puede salir de su SDA.
-- CONTINUIDAD_FLEX (>=2 SDA): `confinado_a_sda=True`, confinada a la UNIÓN de sus
-  SDA. El modelo elige entre ellas.
-- CANDIDATO (0 SDA): `confinado_a_sda=False`. Libre entre los slots de su dominio.
-
-Cómo debe usarlo el modelo:
-- Variable x[p,s] ∈ {{0,1}} para cada fila de candidatos.csv (todas).
-- Σ_s x[p,s] <= 1 por persona ; Σ_p x[p,s] <= 1 por slot.
-- Confinamiento: como candidatos.csv ya solo contiene pares confinados para la
-  gente de continuidad, basta con NO crear variables fuera de ese archivo. Una
-  persona con `confinado_a_sda=True` jamás tendrá un par hacia otra SDA.
-- Preferencia: maximiza Σ score·x. El score ya hace que asignar a alguien en su
-  continuidad valga mucho más que cualquier otra cosa (peso 1e6), así que el
-  modelo preferirá honrar la continuidad SIN necesidad de forzarla.
-- La continuidad es PREFERENTE, no obligatoria: si una SDA tiene más personas de
-  continuidad que plazas, el modelo asignará a las que quepan (las de mayor
-  score/ajuste) y el resto quedará sin asignar. Eso es correcto, no un error.
-
-Excepción (reportes/continuidad_sin_plaza.csv): hay personas de continuidad cuya
-SDA NO abre ninguna plaza compatible con su rol/seniority (p. ej. su SDA solo
-tiene slots LT y la persona es DEV). Esas personas NO tienen ningún par en
-candidatos.csv: no se pueden asignar en este ejercicio. Están listadas ahí con el
-motivo; el modelo no debe intentar asignarlas (no existe variable para ellas).
-
-Nota: que la continuidad reduzca el óptimo global es intencional
-(continuidad > optimalidad). Es una decisión de negocio, no un error.
-
---------------------------------------------------------------------------
-## 5. Reglas duras ya aplicadas (no re-filtrar, ya están en candidatos.csv)
-- Dominio igual: persona y slot comparten dominio (ENG↔ENG, GRM↔GRM).
-- Familia: la persona cubre la familia (LT/DEV/QA) del slot (LT exige Lead interno).
-- Seniority: dentro de +-1 nivel (si SENIORITY_DURA).
-- Skills: la persona cubre el mínimo de skills obligatorias (QA puede eximirse).
-- Continuidad: §4.
-- (Liberación por fechas está DESACTIVADA en esta corrida; ver resumen.json.)
-
---------------------------------------------------------------------------
-## 6. Archivos de auditoría (NO entran al modelo)
-- cobertura.csv            : por slot, nº de candidatos, si es cubrible y la causa.
-- resumen.json             : parámetros de la corrida y conteos.
-- revision_personas.csv    : personas excluidas (sin skills, rol fuera de LT/DEV/QA).
-- reporte_normalizacion.txt: traza de todas las transformaciones de la carga.
+- `cobertura.csv`: candidatos y estado de cada plaza antes del solver.
+- `revision_personas.csv`: registros excluidos que requieren revisión.
+- `continuidad_sin_plaza.csv` y `continuidad_ambigua.csv`: continuidad no
+  identificable o sin plaza para asignar.
+- `backlog.csv`: personas de Matriz de Skills que no aparecen en Staffing Q4;
+  son informativas y no entran en el modelo.
+- `resumen.json` y `reporte_normalizacion.txt`: parámetros, conteos y trazabilidad.
 """
+
 
 
 # =========================================================================

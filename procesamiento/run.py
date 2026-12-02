@@ -34,10 +34,9 @@ def linea(c="="):
 def main():
     linea()
     print("PROCESAMIENTO INICIAL — Golden Set compartido (CP-SAT / MILP)")
-    print(f"Modo score={C.MODO_SCORE} | seniority_dura={C.SENIORITY_DURA} | "
-          f"skills_min={C.SKILLS_MIN_OBLIGATORIAS} | "
-          f"capacidad_uniforme={C.CAPACIDAD_UNIFORME} | "
-          f"sustitucion_int_ext={C.SUSTITUCION_INT_EXT}")
+    print(f"Dominios={sorted(C.DOMINIOS_SELECCIONADOS)} | "
+          f"capacidad_teorica_100={C.CAPACIDAD_UNIFORME} | "
+          f"nivel_skill_por_seniority={C.SKILL_MIN_POR_SENIORITY}")
     linea()
 
     rep = Reporte()
@@ -126,23 +125,23 @@ def main():
     # ---------- golden set ----------
     revision_df = pd.DataFrame(rep.revision) if rep.revision else pd.DataFrame(
         columns=["codigo", "nombre", "estado", "motivo"])
+    backlog_df = pd.DataFrame(rep.backlog) if rep.backlog else pd.DataFrame(
+        columns=["codigo", "nombre", "rol_principal", "familia", "seniority", "motivo"])
+    continuidad_ambigua_df = pd.DataFrame(rep.continuidad_ambigua)
     resumen = {
         "generado": datetime.now(timezone.utc).isoformat(),
         "parametros": {
-            "MODO_SCORE": C.MODO_SCORE,
-            "SENIORITY_DURA": C.SENIORITY_DURA,
-            "SKILLS_MIN_OBLIGATORIAS": C.SKILLS_MIN_OBLIGATORIAS,
             "CAPACIDAD_UNIFORME": C.CAPACIDAD_UNIFORME,
-            "SUSTITUCION_INT_EXT": C.SUSTITUCION_INT_EXT,
             "DOMINIOS_SELECCIONADOS": sorted(C.DOMINIOS_SELECCIONADOS),
-            "CONTINUIDAD_DURA": C.CONTINUIDAD_DURA,
-            "QA_SIN_SKILLS_OK": C.QA_SIN_SKILLS_OK,
+            "SKILL_MIN_POR_SENIORITY": C.SKILL_MIN_POR_SENIORITY,
         },
         "conteos": {
             "personas": int(len(personas)),
             "slots": int(len(slots)),
             "candidatos": int(len(candidatos)),
             "personas_revision": int(len(revision_df)),
+            "backlog": int(len(backlog_df)),
+            "continuidad_ambigua": int(len(continuidad_ambigua_df)),
             "continuidad_sin_plaza": int(len(cont_sin_plaza_df)),
         },
         "prefiltrado": {k: v for k, v in pref.items()
@@ -151,12 +150,14 @@ def main():
         "cobertura": res_cob,
     }
 
-    escribir_golden_set(C.OUT_DIR, personas, slots, candidatos_df, cob,
-                        resumen, revision_df, rep.dump(), cont_sin_plaza_df)
+    escribir_golden_set(
+        C.OUT_DIR, personas, slots, candidatos_df, cob, resumen, revision_df,
+        rep.dump(), cont_sin_plaza_df, backlog_df, continuidad_ambigua_df)
     print(f"\n[OK] Golden set -> {C.OUT_DIR}")
     print("     modelo/   (entrada de los modelos):  personas.csv · slots.csv · candidatos.csv")
     print("     reportes/ (auditoría):               CONTEXTO_MODELO.md · cobertura.csv ·")
     print("                                          resumen.json · revision_personas.csv ·")
+    print("                                          backlog.csv · continuidad_ambigua.csv ·")
     print("                                          reporte_normalizacion.txt")
     linea()
 

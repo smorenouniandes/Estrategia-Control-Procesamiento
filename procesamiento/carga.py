@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from . import config as C
+from .equipos import equipo_id, nombre_equipo
 from .tiempo import trimestres_2027_de, parse_trimestre, parse_fecha, Q1_2027
 
 
@@ -20,7 +21,10 @@ from .tiempo import trimestres_2027_de, parse_trimestre, parse_fecha, Q1_2027
 @dataclass
 class Reporte:
     notas: list[str] = field(default_factory=list)
-    revision: list[dict] = field(default_factory=list)   # personas excluidas/BACKLOG
+    revision: list[dict] = field(default_factory=list)   # personas excluidas
+    backlog: list[dict] = field(default_factory=list)
+    continuidad_ambigua: list[dict] = field(default_factory=list)
+    codigos_staff_q4: set[str] = field(default_factory=set)
 
     def add(self, msg: str):
         self.notas.append(msg)
@@ -157,6 +161,16 @@ def _libre_por_hoja(df, modo, col) -> pd.Series:
     return tmp.groupby("cod")["val"].min().clip(lower=0.0, upper=1.0)
 
 
+def _valor_texto(valor) -> str:
+    """Convierte un valor escalar de Excel a texto limpio para el Golden Set."""
+    if valor is None or pd.isna(valor):
+        return ""
+    if hasattr(valor, "isoformat"):
+        return valor.isoformat()
+    texto = str(valor).strip()
+    return "" if texto.casefold() in {"nan", "<na>", "none"} else texto
+
+
 def _dedicacion_a_fraccion(valor) -> float:
     """Convierte dedicaciones decimales o porcentuales a una fracción 0–1."""
     if pd.isna(valor):
@@ -269,6 +283,7 @@ def cargar_staff(rep: Reporte) -> pd.DataFrame:
     if faltantes:
         raise ValueError(f"DATA3 no contiene columnas requeridas: {faltantes}.")
     df = df[df[m["codigo"]].notna()].copy()
+    rep.codigos_staff_q4 = set(df[m["codigo"]].astype(str).str.strip())
     df, omitidos = _filtrar_staff_por_dominio(df)
     if df.empty:
         raise ValueError(
@@ -281,6 +296,29 @@ def cargar_staff(rep: Reporte) -> pd.DataFrame:
         f"{omitidos or '(ninguna)'}."
     )
     df["_cod"] = df[m["codigo"]].astype(str).str.strip()
+
+    asignaciones_staff = {}
+    for _, fila in df.iterrows():
+        codigo = str(fila[m["codigo"]]).strip()
+        mesa = fila.get(m.get("mesa_actual", ""))
+        fabrica = fila.get(m.get("fabrica_actual", ""))
+        direccion = fila.get(m["direccion"])
+        equipo = nombre_equipo(mesa, direccion, fabrica)
+        asignacion = {
+            "sda": _sda_de_fila(fila, m) or "",
+            "proyecto": _valor_texto(fila.get(m.get("proyecto_actual", ""))),
+            "equipo": equipo,
+            "mesa": _valor_texto(mesa),
+            "direccion": _valor_texto(direccion),
+            "fabrica": _valor_texto(fabrica),
+            "dominio": _valor_texto(fila.get(m["dominio"])).upper(),
+            "dedicacion": _dedicacion_a_fraccion(fila.get(m["capacidad"][1])),
+            "fecha_inicio": _valor_texto(fila.get("Fecha Inicio")),
+            "fecha_fin_actual": _valor_texto(fila.get(m["fecha_fin"])),
+            "es_interno": str(fila.get(m["interno"], "")).strip().casefold()
+            == C.STAFF_INTERNO_VALOR,
+        }
+        asignaciones_staff.setdefault(codigo, []).append(asignacion)
 
     modo, col = m["capacidad"]
     libre = _libre_por_hoja(df, modo, col)
@@ -309,6 +347,8 @@ def cargar_staff(rep: Reporte) -> pd.DataFrame:
     pool["direccion"] = pool["codigo"].map(dir_final)
     pool["empresa"] = pool["codigo"].map(attrs_final["empresa"])
     pool["rol_staff"] = pool["codigo"].map(attrs_final["rol"])
+    pool["staffing_assignments"] = pool["codigo"].map(
+        lambda c: asignaciones_staff.get(c, []))
     tipo = pool["codigo"].map(attrs_final["interno"]).str.lower()
     pool["es_interno"] = tipo == C.STAFF_INTERNO_VALOR
 
@@ -341,6 +381,22 @@ def cargar_staff(rep: Reporte) -> pd.DataFrame:
 # =========================================================================
 def construir_pool(staff: pd.DataFrame, skills: pd.DataFrame,
                    rep: Reporte) -> pd.DataFrame:
+    codigos_skills = set(skills["codigo"].dropna().astype(str).str.strip())
+    solo_skills = sorted(codigos_skills - rep.codigos_staff_q4)
+    backlog = skills[skills["codigo"].astype(str).str.strip().isin(solo_skills)]
+    rep.backlog = [
+        {
+            "codigo": str(fila["codigo"]).strip(),
+            "nombre": _valor_texto(fila.get("nombre")),
+            "rol_principal": _valor_texto(fila.get("rol_principal")),
+            "familia": _valor_texto(fila.get("familia")),
+            "seniority": _valor_texto(fila.get("seniority")),
+            "motivo": "Está en Matriz de Skills y no figura en Staffing Q4.",
+        }
+        for _, fila in backlog.iterrows()
+    ]
+    rep.add(f"Backlog Matriz Skills sin registro en Staffing Q4: {len(rep.backlog)}.")
+
     pool = staff.merge(skills, on="codigo", how="left", suffixes=("", "_d1"))
 
     # staff sin perfil en DATA1 -> excluir (no hay skills -> inservible)
@@ -376,16 +432,24 @@ def construir_pool(staff: pd.DataFrame, skills: pd.DataFrame,
             "homologar a LT/DEV/QA; se conservan y no se comparan."
         )
 
-    # sin familia LT/DEV/QA -> no asignable. Se REPORTA con el rol crudo para que
-    # se corrija en origen; no se descarta en silencio.
-    sin_fam = pool["familia"].isna()
-    for _, r in pool[sin_fam].iterrows():
+    # Ambos orígenes deben contener un rol homologable a LT/DEV/QA. DATA1 sigue
+    # siendo la fuente autoritativa cuando ambos roles válidos discrepan.
+    sin_fam_data1 = pool["familia"].isna()
+    sin_fam_staff = familia_staff.isna()
+    sin_fam = sin_fam_data1 | sin_fam_staff
+    for idx, r in pool[sin_fam].iterrows():
+        if sin_fam_data1.loc[idx]:
+            rol_fuera = r.get("rol_principal")
+            origen = "Matriz de Skills"
+        else:
+            rol_fuera = r.get("rol_staff")
+            origen = "Staffing Q4"
         rep.excluir(r["codigo"], r.get("nombre"),
-                    f"Rol fuera de LT/DEV/QA: '{r.get('rol_principal')}'",
+                    f"Rol fuera de LT/DEV/QA en {origen}: '{rol_fuera}'",
                     estado="EXCLUIDA")
     if int(sin_fam.sum()):
-        rep.add(f"Excluidas {int(sin_fam.sum())} personas con rol fuera de "
-                f"LT/DEV/QA (ver revision_personas.csv).")
+        rep.add(f"Excluidas {int(sin_fam.sum())} personas con rol no válido "
+                "en Matriz de Skills o Staffing Q4 (ver revision_personas.csv).")
         pool = pool[~sin_fam].reset_index(drop=True)
 
     rep.add(f"Pool final (staff ⨝ skills, familia LT/DEV/QA): {len(pool)}.")
@@ -422,23 +486,66 @@ def resolver_continuidad(personas: pd.DataFrame, slots: pd.DataFrame,
             sdas &= sda_en_demanda
         return frozenset(sdas)
 
+    # Relaciona asignaciones actuales de Staffing con el equipo de demanda. Si
+    # faltan mesa/fábrica en Staffing, se usa SDA solo cuando identifica un único
+    # equipo; las asociaciones ambiguas se reportan para revisión.
+    equipos_demanda = {
+        equipo_id(fila["dominio"], fila["equipo"])
+        for _, fila in slots[["dominio", "equipo"]].drop_duplicates().iterrows()
+    }
+    equipos_por_sda = {}
+    for _, fila in slots.iterrows():
+        clave_equipo = equipo_id(fila["dominio"], fila["equipo"])
+        for sda in fila.get("sdas_grupo", ()):
+            equipos_por_sda.setdefault(str(sda), set()).add(clave_equipo)
+
+    def _equipos_actuales(asignaciones, codigo, nombre):
+        equipos = set()
+        for asignacion in asignaciones if isinstance(asignaciones, list) else []:
+            dominio = asignacion.get("dominio", "")
+            equipo = asignacion.get("equipo", "")
+            clave = equipo_id(dominio, equipo)
+            if equipo and clave in equipos_demanda:
+                equipos.add(clave)
+                continue
+            sda = str(asignacion.get("sda", "")).strip()
+            posibles = equipos_por_sda.get(sda, set())
+            if len(posibles) == 1:
+                equipos.update(posibles)
+            elif len(posibles) > 1:
+                rep.continuidad_ambigua.append({
+                    "codigo": codigo, "nombre": nombre, "sda": sda,
+                    "equipos_posibles": sorted(posibles),
+                    "motivo": "La SDA aparece en más de un equipo y Staffing no identifica uno.",
+                })
+        return frozenset(equipos)
+
     personas = personas.copy()
     personas["sdas_continuidad"] = personas["sdas_vigentes_2027"].map(_continuidad)
+    personas["equipos_continuidad"] = personas.apply(
+        lambda fila: _equipos_actuales(
+            fila.get("staffing_assignments"), fila.get("codigo"), fila.get("nombre")
+        ), axis=1)
 
-    def _estado(sdas):
-        n = len(sdas)
+    def _estado(equipos):
+        n = len(equipos)
         if n == 0:
             return "CANDIDATO"
         return "CONTINUIDAD_FIJO" if n == 1 else "CONTINUIDAD_FLEX"
-    personas["estado"] = personas["sdas_continuidad"].map(_estado)
+    personas["estado"] = personas["equipos_continuidad"].map(_estado)
 
+    con_equipo = int(personas["equipos_continuidad"].map(len).gt(0).sum())
     liberadas = int((personas["sdas_vigentes_2027"].map(len) > 0).sum()
-                    - (personas["sdas_continuidad"].map(len) > 0).sum())
+                    - con_equipo)
     rep.add(f"Continuidad efectiva (SDA presentes en demanda): "
             f"{len(sda_en_demanda)} SDA en la demanda.")
+    rep.add(f"Personas con equipo actual identificado en demanda: {con_equipo}.")
     if liberadas:
-        rep.add(f"[continuidad] {liberadas} personas liberadas a CANDIDATO: "
-                f"ninguna de sus SDA está en la demanda.")
+        rep.add(f"[continuidad] {liberadas} personas sin equipo actual identificable "
+                "en demanda; competirán como candidatas.")
+    if rep.continuidad_ambigua:
+        rep.add(f"[continuidad] {len(rep.continuidad_ambigua)} asociaciones SDA-equipo "
+                "ambiguas; revisar continuidad_ambigua.csv.")
     rep.add(f"Estado continuidad: {personas['estado'].value_counts().to_dict()}.")
     return personas
 
@@ -463,6 +570,13 @@ def _leer_hoja_demanda(dominio: str, hoja: str, rep: Reporte) -> pd.DataFrame:
               m["fecha_inicio"], m["fecha_fin"], m["direccion"], m["estado"]):
         d2[c] = d2[c].ffill()
     d2 = d2[d2[m["rol"]].notna()].reset_index(drop=True)
+    familia_por_rol = d2[m["rol"]].astype(str).str.strip().str.lower().map(
+        C.ROL_SLOT_A_FAMILIA)
+    sin_familia = familia_por_rol.isna()
+    if int(sin_familia.sum()):
+        rep.add(f"[DATA2/{dominio}] {int(sin_familia.sum())} filas omitidas por rol "
+                "nulo/basura o fuera de LT/DEV/QA.")
+        d2 = d2.loc[~sin_familia].reset_index(drop=True)
 
     base = pd.DataFrame()
     base["mesa"] = d2[m["mesa"]].astype("string").str.strip()
@@ -470,7 +584,7 @@ def _leer_hoja_demanda(dominio: str, hoja: str, rep: Reporte) -> pd.DataFrame:
     base["fabrica"] = d2[m["fabrica"]].astype("string").str.strip()
     base["proyecto"] = d2[m["proyecto"]].astype("string").str.strip()
     base["rol_slot"] = d2[m["rol"]].astype("string").str.strip()
-    base["seniority_req"] = d2[m["seniority"]].astype("string").str.strip()
+    base["seniority_req"] = d2[m["seniority"]].map(_norm_seniority)
     base["equipo"] = (base["mesa"].fillna("?") + " | " + base["direccion"].fillna("?")
                       + " | " + base["fabrica"].fillna("?"))
 

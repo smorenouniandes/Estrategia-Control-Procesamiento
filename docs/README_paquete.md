@@ -1,5 +1,7 @@
 # Paquete `procesamiento/` — detalle del golden set
 
+> **Reglas vigentes:** consulta [../../Modelo/README.md](../../Modelo/README.md). La tabla de flags de modelo que aparece más abajo es histórica y ya no corresponde a la configuración activa.
+
 > El README principal del repo está en la raíz (`../README.md`). Este documento
 > amplía el detalle del paquete y del golden set.
 

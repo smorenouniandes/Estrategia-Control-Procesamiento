@@ -1,5 +1,7 @@
 # Decisiones de diseño
 
+> **Actualización:** las reglas vigentes del modelo independiente se consolidan en [Modelo/README.md](../Modelo/README.md). Las decisiones históricas de este archivo que mencionen confinamiento, flags de elegibilidad o scoring anterior están superadas por ese contrato.
+
 Registro de las decisiones tomadas sobre el procesamiento, con su justificación.
 Cada decisión es **conmutable por un flag** en `procesamiento/config.py` salvo que
 se indique lo contrario; ninguna se eliminó del código, solo se fijó su valor.
@@ -70,14 +72,17 @@ conservan en los CSV como información, pero no filtran. La vigencia de la SDA l
 determina la demanda, no la `Fecha Fin` de la persona.
 **Flags:** `APLICAR_LIBERACION` (`False`), `EXIGIR_SDA_VIGENTE_2027` (`False`).
 
-## D7 · Seniority como filtro duro
-Seniority dentro de **±1 nivel** es regla dura; además puntúa en el score.
-**Flag:** `SENIORITY_DURA`.
+## D7 · Seniority en el MILP
+El prefiltrado exige seniority identificable. Para asignaciones nuevas, el MILP
+admite exacto, un nivel superior y un nivel inferior (esta última opción tiene
+menor prioridad); diferencias mayores de un nivel no generan par asignable.
+La continuidad puede conservarse fuera de banda.
 
-## D8 · Skills obligatorias ≥ 1 como filtro duro
-La persona debe cubrir al menos 1 skill obligatoria del slot (salvo excepción QA,
-D5). Cualquier nivel positivo cuenta; no hay umbral de nivel por seniority.
-**Flag:** `SKILLS_MIN_OBLIGATORIAS`.
+## D8 · Presencia de skills en el MILP
+Las asignaciones nuevas requieren al menos una skill obligatoria presente; cero
+coincidencias no se asignan. Una coincidencia se penaliza y dos o más no reciben
+penalización por cantidad. Continuidad está exenta. Cualquier nivel positivo
+cuenta, y el nivel bajo lo sugerido por seniority se penaliza de forma blanda.
 
 ## D9 · Sustitución interno/externo salvo LT
 Si falta el tipo pedido, se admite el opuesto y se marca la sustitución. **LT nunca**

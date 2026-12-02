@@ -1,5 +1,7 @@
 # Proceso estándar pre-modelo — Asignación de Talento 2027
 
+> **Contrato vigente:** el modelo ejecutable y las reglas activas se describen en [../../Modelo/README.md](../../Modelo/README.md); este paquete solo produce sus insumos. Este borrador conserva una línea base histórica.
+
 **Estado:** borrador de línea base (v0.1) para validación conjunta.
 **Alcance:** todas las etapas **anteriores al motor de optimización**. El motor
 (CP-SAT o MILP) queda fuera de este documento; aquí se define solo cómo llegar a

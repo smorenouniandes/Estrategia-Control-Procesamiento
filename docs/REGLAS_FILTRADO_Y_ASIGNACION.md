@@ -1,5 +1,7 @@
 # Reglas del sistema: filtrado vs. asignación
 
+> **Contrato vigente:** las reglas ejecutadas están en [../../Modelo/README.md](../../Modelo/README.md). La matriz que sigue registra decisiones anteriores y no debe leerse como configuración del modelo actual.
+
 Consolidación de **todas** las reglas del sistema de asignación de talento 2027,
 reunidas de cuatro fuentes:
 
@@ -34,9 +36,9 @@ El documento tiene dos partes:
 | N3 | **Dominios + SDA.** MULTIDOMINIO: ENG y GRM en una sola corrida, con regla dura de dominio igual (ENG↔ENG, GRM↔GRM). Grupo de continuidad = equipo (dominio, Mesa, Dirección y Fábrica). |
 | N4 | **Capacidad.** Cada plaza = 1 FTE; máx. 2 proyectos simultáneos por persona; capacidad teórica 100%; la dedicación real solo resuelve continuidad. |
 | N5 | **Continuidad SDA = regla DURA** (confinamiento): quien tiene SDA que sigue en la demanda solo es candidato a slots de esa SDA. Dentro de lo elegible, el score prioriza continuidad → dominio → rol+seniority → skills. |
-| N6 | **Skills.** Cualquier nivel positivo cuenta; penalización 5 (una coincidencia) / 10 (ninguna); respaldo sin skills exige dominio; QA puede no declarar skills; sin umbral de nivel por seniority. |
-| N7 | **Seniority.** Máx. una categoría adyacente. No se convierte en umbral de skill. |
-| N8 | **LT y mezcla.** LT solo interno; se maximiza presencia interna+externa por mesa cuando ambos tipos están disponibles. |
+| N6 | **Skills en el MILP.** Asignación nueva exige al menos una skill presente; exactamente una se penaliza aunque la plaza solo pida una, y dos o más no. Continuidad está exenta. Un nivel inferior al sugerido por seniority se penaliza de forma blanda. |
+| N7 | **Seniority en el MILP.** Se prioriza exacto, luego un nivel superior y luego uno inferior con penalización; asignaciones nuevas fuera de esa banda no se admiten. Continuidad puede conservarse fuera de banda. |
+| N8 | **LT y tipo de recurso.** LT solo interno; para nuevas asignaciones se prioriza personal interno y externos completan la cobertura restante. |
 | N9 | **Límite por mesa.** Máx. 7 asignaciones base + 3 recomendaciones DEV/QA; todos los grupos con igual prioridad proporcional de cobertura. |
 | N10 | **Campos no usados.** `Nivel general skills técnicos`, `Nivel IA` y skills sugeridas no se usan como requisito ni como match. |
 
@@ -79,10 +81,10 @@ El documento tiene dos partes:
 | ML2 | Cada plaza recibe ≤ 1 persona; cada persona ≤ 1 plaza por proyecto. |
 | ML3 | **Máx. 2 proyectos simultáneos** por persona (según solapamiento con el horizonte). |
 | ML4 | Por grupo Mesa+Dominio: **≤ 7 base + 3 recomendaciones** DEV/QA. |
-| ML5 | **1 LT por grupo**, LT solo interno (sin sustitución de tipo). |
-| ML6 | **Mezcla interno/externo** maximizada por mesa sin reducir cobertura. |
-| ML7 | **Orden lexicográfico del objetivo:** cobertura → equilibrio entre grupos → presencia int/ext → tipo solicitado → seniority (exacto>superior>inferior) → continuidad SDA → dominio + nº skills. |
-| ML8 | **Puntaje de skills:** penalización 5 (una coincidencia en vacante de 2+) / 10 (ninguna); respaldo sin skills exige dominio. |
+| ML5 | **LT requiere persona interna**; no hay límite explícito de un LT por grupo en el solver vigente. |
+| ML6 | **Prioridad interno/externo:** internos nuevos primero; externos completan cobertura. |
+| ML7 | **Orden lexicográfico:** continuidad (externa y dedicación) → internos nuevos → cobertura → rol → seniority exacto > +1 > -1 → skills → tipo solicitado. Continuidad puede quedar fuera de banda de seniority. |
+| ML8 | **Skills:** asignación nueva exige ≥1 coincidencia; exactamente una se penaliza y dos o más no, incluso cuando se pide una sola. Cero no se asigna. Continuidad está exenta; los niveles inferiores al sugerido se penalizan después. |
 | ML9 | Plaza sin candidato elegible queda **vacante y se reporta con la causa**. |
 
 ---
@@ -99,9 +101,9 @@ Deciden si un par (persona, plaza) es posible. Están implementadas en
 | N1, D1, D2 | Población y pool; int/ext autoritativo; familia de rol validada entre fuentes | `carga.py` (normalización + reporte) |
 | N2, D3 | Rol → familia única LT/DEV/QA; sin inferir LT por seniority | `carga.py::familia_persona` + catálogo en `config.py` |
 | N3(parcial), D4 | Dominio único; coincidencia oferta↔demanda (duro) | `prefiltrado.py::es_elegible` (causa `dominio`) |
-| N7, D7 | Seniority ±1 nivel (duro) | `prefiltrado.py::es_elegible` (causa `seniority`) |
-| N6(parcial), D8 | ≥1 skill obligatoria registrada (duro) | `prefiltrado.py::es_elegible` (causa `skills`) |
-| N6(parcial), D5 | Excepción QA sin skills; respaldo exige dominio | `prefiltrado.py::es_elegible` (causa `slot_sin_skills` / `respaldo_sin_skills_sin_dominio`) |
+| N7, D7 | Seniority informado; asignación nueva dentro de banda exacto/±1 | `Modelo/solver.py::_make_pairs` y fases lexicográficas; continuidad puede exceder la banda |
+| N6(parcial), D8 | Asignación nueva con ≥1 skill presente; cero no elegible; continuidad exenta | `Modelo/solver.py::_make_pairs` |
+| N6(parcial), D5 | El prefiltrado conserva QA sin skills; el MILP exige al menos una coincidencia para asignación nueva. Solo continuidad puede quedar sin match. | `prefiltrado.py` (golden set) + `Modelo/solver.py::_make_pairs` |
 | N8(parcial), D9 | LT = Lead + interno (duro); sustitución int/ext salvo LT | `prefiltrado.py::es_elegible` (causas `lt_*`, `int_ext`) |
 | N4(parcial) | Liberación: persona disponible al inicio de la plaza | `prefiltrado.py::es_elegible` (causa `liberacion`) |
 | N3(parcial), D6 | SDA consolidada por grupo (insumo de continuidad) | `carga.py` (normalización de la demanda) |
@@ -130,7 +132,7 @@ Deciden, entre los pares posibles, a quién se asigna. Viven en el motor
 | CP2 | FTE fraccionado en cuartos | CP2 | — (plaza indivisible) |
 | N8(parcial), CP5, ML5 | 1 LT por equipo | CP5 | ML5 |
 | N9, CP6, ML4 | Tope por mesa (≤7 base; +3 recomendaciones en MILP) | CP6 | ML4 |
-| N8(parcial), CP7, ML6 | Maximizar mezcla interno/externo por mesa | CP7 | ML6 |
+| N8(parcial), CP7, ML6 | CP-SAT maximiza mezcla; MILP prioriza internos nuevos y usa externos para completar cobertura | CP7 | prioridad lexicográfica antes de cobertura |
 | N9 | Igual prioridad proporcional de cobertura entre grupos | objetivo | ML7 |
 | CP8 | Cobertura parcial permitida | CP8 | (cobertura máx.) |
 | N5, CP9, ML7, ML8 | **Objetivo / prioridad** (cobertura, continuidad, dominio, seniority, skills) | CP9 (fit ponderado) | ML7, ML8 (lexicográfico) |

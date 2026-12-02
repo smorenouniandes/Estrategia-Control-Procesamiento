@@ -1,5 +1,7 @@
 # Contexto del proyecto — para retomar en futuras sesiones
 
+> **Contrato vigente:** las reglas actuales del modelo independiente están documentadas en [Modelo/README.md](../Modelo/README.md). Las banderas y reglas de filtrado descritas más abajo corresponden a versiones anteriores y ya no describen el modelo actual.
+
 > Documento de handoff. Léelo primero para continuar el trabajo sin perder
 > contexto. Resume qué es el proyecto, qué está hecho, cómo está organizado y qué
 > queda pendiente. Las decisiones de diseño están en `DECISIONES.md`; el detalle

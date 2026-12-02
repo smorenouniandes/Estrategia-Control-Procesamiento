@@ -44,14 +44,8 @@ DATA3_PATH = _buscar_insumo("DATA3", "staff Q4")
 ENG_MATRIZ_PATH = _buscar_insumo("ENG-MATRIZ", "matriz ENG")
 INICIATIVAS_PATH = _buscar_insumo("INICIATIVAS", "iniciativas")
 
-# =========================================================================
-# PARÁMETROS [A CONFIRMAR] — línea base propuesta. Ver §7 del proceso.
-# =========================================================================
-SENIORITY_DURA = True            # (1) seniority como filtro duro, máx. 1 nivel
-SKILLS_MIN_OBLIGATORIAS = 1      # (2) nº mínimo de skills obligatorias registradas
-MODO_SCORE = "lexicografico"     # (3) "lexicografico" | "ponderado"
-CAPACIDAD_UNIFORME = True        # (4) True = ignora capacidad real, todos al 100%
-SUSTITUCION_INT_EXT = True       # (5) permite tipo opuesto salvo LT (se marca)
+# Capacidad teórica para el ejercicio: el límite simultáneo se resuelve en MILP.
+CAPACIDAD_UNIFORME = True
 # --- dominios ------------------------------------------------------------
 # Configura aquí los dominios disponibles: su selección, archivo fuente y hoja.
 # Para agregar uno, añade una entrada y activa `seleccionado`; el resto del
@@ -97,13 +91,12 @@ DOMINIOS_SELECCIONADOS = {
     dominio for dominio, detalle in DOMINIOS.items()
     if detalle["seleccionado"]
 }
-QA_SIN_SKILLS_OK = True          # (6) QA puede no declarar skills obligatorias
 
 # --- continuidad SDA (regla DURA) ---------------------------------------
 # Una persona con continuidad (>=1 SDA vigente 2027) SOLO es elegible para mesas
 # de SUS SDA; nunca va a una mesa de otra SDA. Sin continuidad -> elegible a
 # cualquier mesa de su dominio. Se conservan todas sus SDA presentes en demanda.
-CONTINUIDAD_DURA = True
+# La continuidad se prioriza en el modelo; no bloquea los demás pares del pool.
 # Regla de liberación por fechas (release_date persona vs inicio del slot).
 # Desactivada: para este ejercicio no se consideran fechas de inicio/fin de mesa,
 # SDA ni proyecto (sirven para evolutivos/roadmap, que se ajustan después). Basta
@@ -135,6 +128,9 @@ SENIORITY_VALIDOS = {"lead": "Lead", "senior": "Senior",
                      "junior": "Junior"}
 SENIORITY_DESCONOCIDO = "DESCONOCIDO"
 SENIORITY_ORDEN = {"Junior": 1, "Mid-Level": 2, "Senior": 3, "Lead": 4}
+SKILL_MIN_POR_SENIORITY = {
+    "Junior": 1, "Mid-Level": 2, "Senior": 3, "Lead": 4,
+}
 
 # --- familias de rol -----------------------------------------------------
 FAMILIA_LT, FAMILIA_DEV, FAMILIA_QA = "LT", "DEV", "QA"
@@ -190,6 +186,9 @@ STAFF_COLS = {
     "proyecto": "SDATOOL - Proyecto",      # ej. 'SDATOOL-47254$Nombre...'
     "sda": "SDATOOL",                       # ya viene limpia: 'SDATOOL-47254'
     "fecha_fin": "Fecha Fin Actual",
+    "proyecto_actual": "Proyecto",
+    "mesa_actual": "Mesa fábrica 2026",
+    "fabrica_actual": "Fábrica 2026",
 }
 
 # --- demanda (DATA2) ------------------------------------------------------
@@ -226,12 +225,3 @@ TRIMESTRES_2027 = ["1Q 2027", "2Q 2027", "3Q 2027", "4Q 2027"]
 # --- composición (referencia; la impone el motor, no esta capa) ----------
 TOPE_LT = 1
 TOPE_FTE_PROYECTO = 7
-
-# --- score ponderado (solo si MODO_SCORE == "ponderado") ----------------
-W_FIT_SKILLS = 0.8
-W_FIT_SENIORITY = 0.2
-FIT_SENIORITY_COINCIDE = 1.0
-FIT_SENIORITY_POR_ENCIMA = 0.75
-FIT_SENIORITY_PASO_DEBAJO = 0.25
-FIT_SENIORITY_SIN_DATO = 0.5
-BONUS_CONTINUIDAD = 0.15
